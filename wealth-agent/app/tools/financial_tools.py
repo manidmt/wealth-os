@@ -103,7 +103,17 @@ def _fx_to_eur(df):
     return 1
 
 
-def get_net_worth_summary(df_movements_recent, df_portfolio):
+def _portfolio_value(df_portfolio):
+    if df_portfolio is None or df_portfolio.empty:
+        return 0.0
+    return float((df_portfolio["quantity"] * df_portfolio["current_price"] * _fx_to_eur(df_portfolio)).sum())
+
+
+def _has_cash(df_cash):
+    return df_cash is not None and not df_cash.empty and "balance" in df_cash.columns
+
+
+def get_net_worth_summary(df_movements_recent, df_portfolio, df_cash=None):
     df = df_portfolio.copy()
     fx = _fx_to_eur(df)
     df["current_value"] = df["quantity"] * df["current_price"] * fx
@@ -115,22 +125,66 @@ def get_net_worth_summary(df_movements_recent, df_portfolio):
     total_income = df_movements_recent[df_movements_recent["type"] == "income"]["amount"].sum()
     total_expenses = df_movements_recent[df_movements_recent["type"] == "expense"]["amount"].sum()
     net_savings = total_income - total_expenses
-    return {
+    result = {
         "portfolioValue": round(portfolio_value, 2),
         "portfolioCost": round(portfolio_cost, 2),
         "portfolioGainLoss": round(portfolio_gain, 2),
-        "portfolioGainLossPct": round((portfolio_gain / portfolio_cost) * 100, 2),
+        "portfolioGainLossPct": round((portfolio_gain / portfolio_cost) * 100, 2) if portfolio_cost else 0.0,
         "netSavingsPeriod": round(net_savings, 2),
-        "totalNetWorth": round(portfolio_value + net_savings, 2),
         "currency": "EUR",
-        "methodology": (
+    }
+    if _has_cash(df_cash):
+        # Misma fórmula que el dashboard de la app: cartera + saldos de las cuentas.
+        cash = float(pd.to_numeric(df_cash["balance"], errors="coerce").fillna(0).sum())
+        result["cashBalance"] = round(cash, 2)
+        result["totalNetWorth"] = round(portfolio_value + cash, 2)
+        result["methodology"] = (
+            "totalNetWorth = valor de cartera + saldos de las cuentas de efectivo "
+            "(sincronizados con el banco o introducidos a mano). Es la misma cifra que "
+            "muestra el dashboard de la app. netSavingsPeriod es solo informativo."
+        )
+    else:
+        result["totalNetWorth"] = round(portfolio_value + net_savings, 2)
+        result["methodology"] = (
             "totalNetWorth = valor de cartera + (ingresos - gastos) de los movimientos "
-            "recibidos. Esta cifra puede diferir de la que ve el usuario en el dashboard "
-            "de la app, que usa el saldo manual de sus cuentas de efectivo cuando las "
-            "tiene configuradas en vez de derivarlo de movimientos recientes. Si el "
-            "usuario pregunta por una discrepancia entre ambas cifras, explica esta "
-            "diferencia de metodología en vez de tratarla como un error."
-        ),
+            "recientes, porque no hay saldos de cuentas de efectivo disponibles. Es una "
+            "estimación: puede diferir del dashboard de la app, que usa los saldos reales "
+            "de las cuentas; es una diferencia de método, no un error."
+        )
+    return result
+
+
+def get_cash_summary(df_cash, df_portfolio):
+    """Efectivo cuenta a cuenta y reparto del patrimonio entre efectivo y cartera."""
+    if not _has_cash(df_cash):
+        return {
+            "accounts": [],
+            "currency": "EUR",
+            "note": "El usuario no tiene cuentas de efectivo configuradas en la app.",
+        }
+    accounts = []
+    for _, row in df_cash.iterrows():
+        synced = row.get("balance_synced_at")
+        from_bank = bool(row.get("bank_account_uid")) and pd.notna(row.get("bank_account_uid"))
+        updated = synced if from_bank and pd.notna(synced) and synced else row.get("updated_at")
+        accounts.append({
+            "name": row.get("name"),
+            "balance": round(float(row.get("balance") or 0), 2),
+            "source": "banco" if from_bank else "manual",
+            "updatedAt": updated if pd.notna(updated) else None,
+        })
+    accounts.sort(key=lambda a: a["balance"], reverse=True)
+    total_cash = sum(a["balance"] for a in accounts)
+    portfolio_value = _portfolio_value(df_portfolio)
+    total = total_cash + portfolio_value
+    return {
+        "accounts": accounts,
+        "totalCash": round(total_cash, 2),
+        "portfolioValue": round(portfolio_value, 2),
+        "totalNetWorth": round(total, 2),
+        "cashPct": round(total_cash / total * 100, 2) if total else 0.0,
+        "investedPct": round(portfolio_value / total * 100, 2) if total else 0.0,
+        "currency": "EUR",
     }
 
 

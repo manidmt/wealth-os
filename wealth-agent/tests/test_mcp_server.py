@@ -34,6 +34,7 @@ def server(monkeypatch, tmp_path, frames):
         return movements, portfolio
 
     monkeypatch.setattr(mcp_server, "_load_frames", loader)
+    monkeypatch.setattr(mcp_server, "_load_cash", lambda: pd.DataFrame())
     monkeypatch.setattr(mcp_server, "AUDIT_PATH", tmp_path / "state" / "audit.log")
     mcp_server.reset_cache()
     yield type("Fixture", (), {"loader_calls": calls, "audit": tmp_path / "state" / "audit.log"})
@@ -141,6 +142,16 @@ def test_net_worth_uses_the_recent_window(server):
 
     assert result["portfolioValue"] == 1000.0
     assert result["netSavingsPeriod"] == 1900.0
+
+
+def test_net_worth_and_cash_use_the_bank_balances(monkeypatch, server):
+    cash = pd.DataFrame([{"name": "BBVA", "balance": 250.0, "bank_account_uid": "u",
+                          "balance_synced_at": "2026-11-20T08:00:00+00:00", "updated_at": None}])
+    monkeypatch.setattr(mcp_server, "_load_cash", lambda: cash)
+    mcp_server.reset_cache()
+
+    assert mcp_server.get_net_worth_summary()["totalNetWorth"] == 1250.0
+    assert mcp_server.get_cash_summary()["totalCash"] == 250.0
 
 
 def test_category_trend_uses_the_full_history(monkeypatch, server):
@@ -253,7 +264,7 @@ def test_every_registered_tool_is_marked_read_only():
     assert annotations and all(a is not None and a.read_only_hint for a in annotations)
 
 
-def test_registers_the_eight_expected_tools():
+def test_registers_the_expected_tools():
     names = {tool.name for tool in mcp_server.server._tool_manager.list_tools()}
 
     assert names == {
@@ -264,5 +275,6 @@ def test_registers_the_eight_expected_tools():
         "get_savings_summary",
         "get_net_worth_summary",
         "get_portfolio_summary",
+        "get_cash_summary",
         "list_movements",
     }

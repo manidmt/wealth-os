@@ -49,8 +49,8 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 server = MCPServer(
     name="wealth-os",
     instructions=(
-        "Datos financieros personales de Wealth OS (gastos, ingresos y cartera de "
-        "inversión) en modo lectura. Los importes están en EUR. Los meses se indican "
+        "Datos financieros personales de Wealth OS (gastos, ingresos, efectivo en "
+        "cuentas y cartera de inversión) en modo lectura. Los importes están en EUR. Los meses se indican "
         "como YYYY-MM y las fechas como YYYY-MM-DD.\n"
         "Si una respuesta trae partialMonth: true, el mes todavía está en curso: dilo "
         "al dar el dato (por ejemplo 'llevas X en 6 de 30 días') y no presentes como "
@@ -60,11 +60,13 @@ server = MCPServer(
 )
 
 _cache: tuple[float, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None = None
+_cash_cache: tuple[float, pd.DataFrame] | None = None
 
 
 def reset_cache() -> None:
-    global _cache
+    global _cache, _cash_cache
     _cache = None
+    _cash_cache = None
 
 
 def _load_frames():
@@ -74,6 +76,20 @@ def _load_frames():
     movements = load_table(client, "movements", config.owner_user_id)
     portfolio = load_table(client, "portfolio_positions", config.owner_user_id)
     return movements, portfolio
+
+
+def _load_cash():
+    """Saldos de las cuentas de efectivo del dueño (bancos sincronizados y manuales)."""
+    config = load_config()
+    return load_table(get_reader_client(config), "cash_accounts", config.owner_user_id)
+
+
+def get_cash(now=time.time):
+    """Cuentas de efectivo, cacheadas CACHE_TTL_SECONDS como el resto de tablas."""
+    global _cash_cache
+    if _cash_cache is None or now() - _cash_cache[0] >= CACHE_TTL_SECONDS:
+        _cash_cache = (now(), _load_cash())
+    return _cash_cache[1]
 
 
 def get_frames(now=time.time):
@@ -233,15 +249,24 @@ def get_savings_summary(month: str | None = None) -> dict:
 
 @tool
 def get_net_worth_summary() -> dict:
-    """Patrimonio neto: valor y coste de la cartera, plusvalía y ahorro de los últimos 180 días.
+    """Patrimonio neto: cartera (valor, coste, plusvalía) + saldos de las cuentas de efectivo.
 
-    Metodología: cartera + (ingresos - gastos) de movimientos recientes. Puede no
-    coincidir con la cifra del dashboard de la app, que usa el saldo manual de
-    cuentas de efectivo cuando el usuario las tiene configuradas. Es una diferencia
-    de método, no un error — acláralo así si preguntan por qué difieren.
+    Es la misma cifra que el dashboard de la app. Si el usuario no tiene cuentas de
+    efectivo, se estima con el ahorro de los últimos 180 días (lo indica 'methodology').
     """
     _, recent, portfolio = get_frames()
-    return ft.get_net_worth_summary(recent, portfolio)
+    return ft.get_net_worth_summary(recent, portfolio, get_cash())
+
+
+@tool
+def get_cash_summary() -> dict:
+    """Efectivo (dinero no invertido): saldo de cada cuenta, total y reparto efectivo/cartera.
+
+    source='banco' se sincroniza cada mañana con el banco; 'manual' lo actualiza el
+    usuario a mano, así que mira updatedAt antes de darlo por actual.
+    """
+    _, _, portfolio = get_frames()
+    return ft.get_cash_summary(get_cash(), portfolio)
 
 
 @tool
