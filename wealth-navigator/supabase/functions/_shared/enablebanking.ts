@@ -130,7 +130,6 @@ export async function getAllTransactions(accountUid: string, dateFrom: string): 
   do {
     const page = await getTransactions(accountUid, dateFrom, key);
     out.push(...(page.transactions ?? []));
-    console.log("tx page", accountUid.slice(0, 8), "n", (page.transactions ?? []).length, "next", !!page.continuation_key, "pageKeys", Object.keys(page).join(","));
     key = page.continuation_key;
   } while (key);
   return out;

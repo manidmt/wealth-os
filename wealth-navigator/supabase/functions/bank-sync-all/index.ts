@@ -85,12 +85,7 @@ serve(async (req) => {
         for (const uid of txUids) {
           const fetched = await getAllTransactions(uid, dateFrom);
           const txs = withFallbackIds(fetched.filter(isBooked), uid);
-          for (const t of fetched.slice(0, 4)) {
-            // deno-lint-ignore no-explicit-any
-            const o = t as any;
-            console.log("tx sample", uid.slice(0, 8), "nonNull", Object.keys(o).filter((k) => o[k] != null && !(Array.isArray(o[k]) && !o[k].length)).join(","), "note", String(o.note ?? "").slice(0, 60), "btc", JSON.stringify(o.bank_transaction_code ?? null).slice(0, 120), "rem", JSON.stringify(o.remittance_information ?? null).slice(0, 80), "cred", JSON.stringify(o.creditor ?? null).slice(0, 60));
-          }
-          console.log("transactions", uid.slice(0, 8), "fetched", fetched.length, "booked", fetched.filter(isBooked).length, "usable", txs.length, "statuses", [...new Set(fetched.map((t) => t.status))].join(","), "keys", Object.keys(fetched[0] ?? {}).join(","));
+          console.log("transactions", uid.slice(0, 8), "fetched", fetched.length, "booked", fetched.filter(isBooked).length, "usable", txs.length);
           if (!txs.length || dryRun) continue;
           const rows = txs.map((t) => mapTransaction(t, conn.user_id as string));
           const enriched = await enrichRows(supabase, rows, txs, conn.user_id as string, dateFrom);

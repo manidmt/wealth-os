@@ -109,7 +109,7 @@ serve(async (req) => {
     for (const uid of txUids) {
       const fetched = await getAllTransactions(uid, dateFrom);
       const txs = withFallbackIds(fetched.filter(isBooked), uid);
-      console.log("transactions", uid.slice(0, 8), "fetched", fetched.length, "booked", fetched.filter(isBooked).length, "usable", txs.length, "statuses", [...new Set(fetched.map((t) => t.status))].join(","), "keys", Object.keys(fetched[0] ?? {}).join(","));
+      console.log("transactions", uid.slice(0, 8), "fetched", fetched.length, "booked", fetched.filter(isBooked).length, "usable", txs.length);
       if (!txs.length) continue;
       const rows = txs.map((t) => mapTransaction(t, user.id));
       const enriched = await enrichRows(supabase, rows, txs, user.id, dateFrom);
