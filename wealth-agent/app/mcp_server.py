@@ -172,7 +172,7 @@ def annotate_partial_month(result, month_key: str = "month"):
 def _row_count(result) -> int | None:
     if not isinstance(result, dict):
         return None
-    for key in ("movements", "positions", "categories", "trend"):
+    for key in ("movements", "positions", "categories", "trend", "accounts"):
         if isinstance(result.get(key), list):
             return len(result[key])
     return None
