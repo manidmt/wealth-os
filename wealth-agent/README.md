@@ -78,9 +78,11 @@ READER_EMAIL=... READER_PASSWORD=... OWNER_USER_ID=... python scripts/verify_rea
 
 ### Portfolio writes (opt-in)
 
-The reader still has no write policy on any table. Four tools — `create_position`,
-`add_purchase`, `update_position`, `delete_position` — call SECURITY DEFINER functions
-(migration `20261123120000_mcp_portfolio_writes.sql`) that:
+The reader still has no write policy on any table. Seven tools — `create_position`,
+`add_purchase`, `update_position`, `delete_position`, and for purchase lots
+`update_lot`, `delete_lot`, `replace_lots` (plus read-only `list_lots`) — call
+SECURITY DEFINER functions (migrations `20261123120000_mcp_portfolio_writes.sql` and
+`20261123130000_mcp_lot_writes.sql`) that:
 
 - refuse unless `data_readers.can_write_portfolio` is true for the reader **and**
   `ALLOW_PORTFOLIO_WRITES="true"` is set in the MCP env file;
@@ -181,7 +183,7 @@ app/
 ├── main.py                  # FastAPI entrypoint
 ├── config.py                # Env vars
 ├── mcp_config.py            # MCP reader credentials (~/.config/wealth-mcp/env)
-├── mcp_server.py            # MCP server (stdio): 9 read tools + 4 opt-in portfolio write tools, cache, audit log
+├── mcp_server.py            # MCP server (stdio): 10 read tools + 7 opt-in portfolio write tools, cache, audit log
 ├── models/schemas.py        # Pydantic models
 ├── routers/chat.py          # WebSocket /ws/{user_id} + auth
 ├── services/

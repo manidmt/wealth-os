@@ -87,3 +87,32 @@ def test_delete_previews_unless_confirmed():
     client = FakeClient()
     pw.delete_position(client, "owner", _portfolio(), position="Bitcoin")
     assert client.calls[0] == ("mcp_delete_position", {"p_owner": "owner", "p_position_id": "p2", "p_confirm": False})
+
+
+def test_replace_lots_validates_every_lot_before_calling_the_db():
+    client = FakeClient()
+    with pytest.raises(ValueError, match="price"):
+        pw.replace_lots(client, "owner", _portfolio(), position="BTC",
+                        lots=[{"date": "2026-01-01", "quantity": 1, "price": 10},
+                              {"date": "2026-02-01", "quantity": 1}])
+    with pytest.raises(ValueError, match="user_id"):
+        pw.replace_lots(client, "owner", _portfolio(), position="BTC",
+                        lots=[{"date": "2026-01-01", "quantity": 1, "price": 10, "user_id": "x"}])
+    with pytest.raises(ValueError, match="mayor que 0"):
+        pw.replace_lots(client, "owner", _portfolio(), position="BTC",
+                        lots=[{"date": "2026-01-01", "quantity": 0, "price": 10}])
+    assert client.calls == []
+
+
+def test_replace_lots_sends_numbers_and_the_resolved_position():
+    client = FakeClient()
+    pw.replace_lots(client, "owner", _portfolio(), position="Bitcoin",
+                    lots=[{"date": "2026-01-01", "quantity": "0.5", "price": 2000}])
+    name, params = client.calls[0]
+    assert name == "mcp_replace_lots" and params["p_position_id"] == "p2"
+    assert params["p_lots"] == [{"date": "2026-01-01", "quantity": 0.5, "price": 2000.0}]
+
+
+def test_update_lot_rejects_non_lot_fields():
+    with pytest.raises(ValueError, match="position_id"):
+        pw.update_lot(FakeClient(), "owner", lot_id="l1", changes={"position_id": "p9"})

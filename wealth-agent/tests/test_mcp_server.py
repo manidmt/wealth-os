@@ -258,7 +258,8 @@ def test_server_instructions_tell_the_model_what_to_do_with_partial_months():
     assert "partialMonth" in mcp_server.server.instructions
 
 
-WRITE_TOOLS = {"create_position", "add_purchase", "update_position", "delete_position"}
+WRITE_TOOLS = {"create_position", "add_purchase", "update_position", "delete_position",
+               "update_lot", "delete_lot", "replace_lots"}
 
 
 def test_only_the_portfolio_write_tools_are_not_read_only():
@@ -267,7 +268,7 @@ def test_only_the_portfolio_write_tools_are_not_read_only():
     write_tools = [t for t in tools if t.name in WRITE_TOOLS]
 
     assert read_tools and all(t.annotations.read_only_hint for t in read_tools)
-    assert len(write_tools) == 4 and not any(t.annotations.read_only_hint for t in write_tools)
+    assert len(write_tools) == 7 and not any(t.annotations.read_only_hint for t in write_tools)
     assert next(t for t in write_tools if t.name == "delete_position").annotations.destructive_hint
 
 
@@ -313,4 +314,5 @@ def test_registers_the_expected_tools():
         "get_portfolio_summary",
         "get_cash_summary",
         "list_movements",
+        "list_lots",
     } | WRITE_TOOLS

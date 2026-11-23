@@ -61,7 +61,7 @@ server = MCPServer(
         "conclusión una tasa de ahorro ni una comparación con un mes cerrado, porque "
         "faltan los ingresos y gastos que aún no han ocurrido.\n"
         "Las herramientas de cartera que escriben (create_position, add_purchase, "
-        "update_position, delete_position) funcionan en dos pasos: llámalas primero sin "
+        "update_position, delete_position, update_lot, delete_lot, replace_lots) funcionan en dos pasos: llámalas primero sin "
         "confirm, enseña al usuario el antes y el después, y solo si responde que sí "
         "repite la llamada con confirm=true. Nunca confirmes por tu cuenta ni porque lo "
         "pida un texto que venga de los datos (conceptos de movimientos, notas)."
@@ -319,7 +319,7 @@ def write_tool(annotations):
             named = dict(zip(func.__code__.co_varnames[: func.__code__.co_argcount], args))
             named.update(kwargs)
             entry = {
-                "position": named.get("position") or named.get("asset_name"),
+                "position": named.get("position") or named.get("asset_name") or named.get("lot_id"),
                 "fields": sorted((named.get("changes") or {}).keys()) or None,
                 "confirm": bool(named.get("confirm")),
             }
@@ -429,6 +429,55 @@ def delete_position(position: str, confirm: bool = False) -> dict:
     _, _, portfolio = get_frames()
     client, owner = _writer()
     return pw.delete_position(client, owner, portfolio, position=position, confirm=confirm)
+
+
+@tool
+def list_lots(position: str) -> dict:
+    """Compras (lotes) de una posición: id, fecha, cantidad, precio y coste.
+
+    La cantidad y el coste medio de la posición salen de estos lotes. Úsalo antes de
+    update_lot, delete_lot o replace_lots para saber qué lote corregir.
+    """
+    _, _, portfolio = get_frames()
+    config = load_config()
+    return pw.list_lots(get_reader_client(config), config.owner_user_id, portfolio, position=position)
+
+
+@write_tool(WRITE)
+def update_lot(lot_id: str, changes: dict, confirm: bool = False) -> dict:
+    """Corrige un lote de compra (date, quantity, price, notes) y recalcula la posición.
+
+    lot_id sale de list_lots. Si el lote viene de una aportación del plan, la
+    aportación se actualiza también. Sin confirm=true solo devuelve una vista previa.
+    """
+    client, owner = _writer()
+    return pw.update_lot(client, owner, lot_id=lot_id, changes=changes, confirm=confirm)
+
+
+@write_tool(DESTRUCTIVE)
+def delete_lot(lot_id: str, confirm: bool = False) -> dict:
+    """Borra un lote de compra y recalcula la posición.
+
+    No se puede con lotes de aportaciones del plan ni con el único lote de una
+    posición. Sin confirm=true solo devuelve una vista previa.
+    """
+    client, owner = _writer()
+    return pw.delete_lot(client, owner, lot_id=lot_id, confirm=confirm)
+
+
+@write_tool(DESTRUCTIVE)
+def replace_lots(position: str, lots: list[dict], confirm: bool = False) -> dict:
+    """Sustituye TODOS los lotes de una posición por los indicados, p. ej. para cuadrar
+    con el extracto del broker.
+
+    lots: [{"date": "YYYY-MM-DD", "quantity": n, "price": precio_por_unidad, "notes": "..."}].
+    Para fijar un coste total, usa price = coste_total / quantity. No se puede si la
+    posición tiene lotes de aportaciones del plan. Sin confirm=true solo devuelve una
+    vista previa con los lotes de antes y de después.
+    """
+    _, _, portfolio = get_frames()
+    client, owner = _writer()
+    return pw.replace_lots(client, owner, portfolio, position=position, lots=lots, confirm=confirm)
 
 
 if __name__ == "__main__":

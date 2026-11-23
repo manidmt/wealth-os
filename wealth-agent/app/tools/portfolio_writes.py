@@ -134,3 +134,81 @@ def delete_position(client, owner_id: str, portfolio: pd.DataFrame, *, position:
         "p_position_id": resolve_position(portfolio, position),
         "p_confirm": bool(confirm),
     })
+
+
+# ─── Lotes de compra ──────────────────────────────────────────────────────────
+
+LOT_FIELDS = ("date", "quantity", "price", "notes")
+MAX_LOTS = 50
+
+
+def list_lots(client, owner_id: str, portfolio: pd.DataFrame, *, position: str) -> dict:
+    position_id = resolve_position(portfolio, position)
+    rows = (
+        client.table("position_lots")
+        .select("id, date, quantity, price, notes, plan_contribution_id")
+        .eq("user_id", owner_id)
+        .eq("position_id", position_id)
+        .order("date")
+        .execute()
+        .data
+    ) or []
+    name = portfolio.loc[portfolio["id"].astype(str) == position_id, "asset_name"].iloc[0]
+    return {
+        "position": name,
+        "lots": [
+            {
+                "id": r["id"],
+                "date": r["date"],
+                "quantity": float(r["quantity"]),
+                "price": float(r["price"]),
+                "cost": round(float(r["quantity"]) * float(r["price"]), 2),
+                "notes": r.get("notes"),
+                "fromPlan": r.get("plan_contribution_id") is not None,
+            }
+            for r in rows
+        ],
+    }
+
+
+def _check_lot(lot: dict, *, partial: bool) -> dict:
+    if not isinstance(lot, dict) or not lot:
+        raise ValueError("Cada lote debe ser un objeto con date, quantity y price")
+    unknown = sorted(set(lot) - set(LOT_FIELDS))
+    if unknown:
+        raise ValueError(f"Campos no válidos en un lote: {', '.join(unknown)}. Permitidos: {', '.join(LOT_FIELDS)}")
+    if not partial:
+        missing = [k for k in ("date", "quantity", "price") if lot.get(k) in (None, "")]
+        if missing:
+            raise ValueError(f"Falta {', '.join(missing)} en un lote")
+    for key in ("quantity", "price"):
+        if key in lot and (lot[key] is None or float(lot[key]) <= 0):
+            raise ValueError(f"{key} debe ser mayor que 0")
+    return {k: (float(v) if k in ("quantity", "price") else v) for k, v in lot.items()}
+
+
+def update_lot(client, owner_id: str, *, lot_id: str, changes: dict, confirm=False) -> dict:
+    return _rpc(client, "mcp_update_lot", {
+        "p_owner": owner_id,
+        "p_lot_id": lot_id,
+        "p_changes": _check_lot(changes, partial=True),
+        "p_confirm": bool(confirm),
+    })
+
+
+def delete_lot(client, owner_id: str, *, lot_id: str, confirm=False) -> dict:
+    return _rpc(client, "mcp_delete_lot", {"p_owner": owner_id, "p_lot_id": lot_id, "p_confirm": bool(confirm)})
+
+
+def replace_lots(client, owner_id: str, portfolio: pd.DataFrame, *, position: str, lots: list,
+                 confirm=False) -> dict:
+    if not isinstance(lots, list) or not lots:
+        raise ValueError("lots debe ser una lista con al menos un lote")
+    if len(lots) > MAX_LOTS:
+        raise ValueError(f"Como máximo {MAX_LOTS} lotes")
+    return _rpc(client, "mcp_replace_lots", {
+        "p_owner": owner_id,
+        "p_position_id": resolve_position(portfolio, position),
+        "p_lots": [_check_lot(lot, partial=False) for lot in lots],
+        "p_confirm": bool(confirm),
+    })
