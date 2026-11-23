@@ -31,6 +31,10 @@ class McpConfig:
     reader_email: str
     reader_password: str
     owner_user_id: str
+    # Interruptor local de las herramientas de escritura de cartera. El permiso de
+    # verdad vive en la base de datos (data_readers.can_write_portfolio): hacen
+    # falta los dos encendidos.
+    allow_portfolio_writes: bool = False
 
 
 def config_path() -> Path:
@@ -70,4 +74,5 @@ def load_config(path: Path | None = None) -> McpConfig:
         reader_email=values["READER_EMAIL"].strip(),
         reader_password=values["READER_PASSWORD"],
         owner_user_id=values["OWNER_USER_ID"].strip(),
+        allow_portfolio_writes=(values.get("ALLOW_PORTFOLIO_WRITES") or "").strip().lower() in ("1", "true", "yes"),
     )

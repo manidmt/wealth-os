@@ -258,10 +258,46 @@ def test_server_instructions_tell_the_model_what_to_do_with_partial_months():
     assert "partialMonth" in mcp_server.server.instructions
 
 
-def test_every_registered_tool_is_marked_read_only():
-    annotations = [tool.annotations for tool in mcp_server.server._tool_manager.list_tools()]
+WRITE_TOOLS = {"create_position", "add_purchase", "update_position", "delete_position"}
 
-    assert annotations and all(a is not None and a.read_only_hint for a in annotations)
+
+def test_only_the_portfolio_write_tools_are_not_read_only():
+    tools = mcp_server.server._tool_manager.list_tools()
+    read_tools = [t for t in tools if t.name not in WRITE_TOOLS]
+    write_tools = [t for t in tools if t.name in WRITE_TOOLS]
+
+    assert read_tools and all(t.annotations.read_only_hint for t in read_tools)
+    assert len(write_tools) == 4 and not any(t.annotations.read_only_hint for t in write_tools)
+    assert next(t for t in write_tools if t.name == "delete_position").annotations.destructive_hint
+
+
+def _config(allow):
+    return type("C", (), {"allow_portfolio_writes": allow, "owner_user_id": "owner"})()
+
+
+def test_write_tools_refuse_when_the_local_switch_is_off(monkeypatch, server):
+    monkeypatch.setattr(mcp_server, "load_config", lambda: _config(False))
+    called = []
+    monkeypatch.setattr(mcp_server.pw, "add_purchase", lambda *a, **k: called.append(1))
+
+    result = mcp_server.add_purchase(position="IWDA", date="2026-11-20", quantity=1, price=1)
+
+    assert "desactivada" in result["error"] and called == []
+
+
+def test_confirmed_write_is_audited_without_amounts_and_clears_the_cache(monkeypatch, server):
+    monkeypatch.setattr(mcp_server, "load_config", lambda: _config(True))
+    monkeypatch.setattr(mcp_server, "get_reader_client", lambda config=None: object())
+    monkeypatch.setattr(mcp_server.pw, "add_purchase", lambda *a, **k: {"applied": True})
+    mcp_server.get_frames()
+
+    mcp_server.add_purchase(position="IWDA", date="2026-11-20", quantity=3, price=123.45, confirm=True)
+
+    line = json.loads(server.audit.read_text().splitlines()[-1])
+    assert line["tool"] == "add_purchase"
+    assert line["args"] == {"position": "IWDA", "confirm": True, "applied": True}
+    assert "123.45" not in server.audit.read_text()
+    assert mcp_server._cache is None
 
 
 def test_registers_the_expected_tools():
@@ -277,4 +313,4 @@ def test_registers_the_expected_tools():
         "get_portfolio_summary",
         "get_cash_summary",
         "list_movements",
-    }
+    } | WRITE_TOOLS

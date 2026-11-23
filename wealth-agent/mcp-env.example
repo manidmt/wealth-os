@@ -6,3 +6,6 @@ SUPABASE_ANON_KEY="your-anon-key"
 READER_EMAIL="mcp-reader@example.com"
 READER_PASSWORD="the-reader-password"
 OWNER_USER_ID="uuid-del-usuario-cuyos-datos-se-exponen"
+# Herramientas de escritura de cartera (crear posiciones, registrar compras,
+# corregir, borrar). Requiere además data_readers.can_write_portfolio = true.
+ALLOW_PORTFOLIO_WRITES="false"

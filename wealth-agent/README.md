@@ -76,6 +76,27 @@ work, only the owner's rows are visible, and insert/update/delete have no effect
 READER_EMAIL=... READER_PASSWORD=... OWNER_USER_ID=... python scripts/verify_reader_readonly.py
 ```
 
+### Portfolio writes (opt-in)
+
+The reader still has no write policy on any table. Four tools — `create_position`,
+`add_purchase`, `update_position`, `delete_position` — call SECURITY DEFINER functions
+(migration `20261123120000_mcp_portfolio_writes.sql`) that:
+
+- refuse unless `data_readers.can_write_portfolio` is true for the reader **and**
+  `ALLOW_PORTFOLIO_WRITES="true"` is set in the MCP env file;
+- validate every value, recompute quantity and average cost from the purchase lots
+  exactly like the app, and refuse to edit quantity/cost of a position that has lots
+  or to delete one linked to an investment plan;
+- preview by default (the change runs inside a savepoint and is rolled back) and only
+  apply with `confirm=true`;
+- record every applied change, with before/after, in `portfolio_change_log`.
+
+Turn writes off with either switch:
+
+```sql
+update public.data_readers set can_write_portfolio = false where reader_id = '<reader uid>';
+```
+
 ### Credentials
 
 `~/.config/wealth-mcp/env`, `chmod 600` (the loader refuses to start otherwise).
@@ -160,7 +181,7 @@ app/
 ├── main.py                  # FastAPI entrypoint
 ├── config.py                # Env vars
 ├── mcp_config.py            # MCP reader credentials (~/.config/wealth-mcp/env)
-├── mcp_server.py            # MCP server (stdio): 8 read-only tools, cache, audit log
+├── mcp_server.py            # MCP server (stdio): 9 read tools + 4 opt-in portfolio write tools, cache, audit log
 ├── models/schemas.py        # Pydantic models
 ├── routers/chat.py          # WebSocket /ws/{user_id} + auth
 ├── services/
