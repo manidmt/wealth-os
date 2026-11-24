@@ -116,3 +116,64 @@ def test_replace_lots_sends_numbers_and_the_resolved_position():
 def test_update_lot_rejects_non_lot_fields():
     with pytest.raises(ValueError, match="position_id"):
         pw.update_lot(FakeClient(), "owner", lot_id="l1", changes={"position_id": "p9"})
+
+
+# ─── Planes ───────────────────────────────────────────────────────────────────
+
+PLANS = [
+    {"id": "g", "name": "Oro (IGLN)", "asset_name": "iShares Physical Gold", "amount": 100, "active": True,
+     "asset_class": "gold", "start_date": "2026-06-01", "frequency": "monthly", "portfolio_position_id": None},
+    {"id": "w", "name": "RV Core (MSCI World)", "asset_name": "MSCI World (IWDA)", "amount": 200, "active": True,
+     "asset_class": "rv_core", "start_date": "2026-06-01", "frequency": "monthly", "portfolio_position_id": "p1"},
+    {"id": "f", "name": "Fondo de Pensiones", "asset_name": "Fondo", "amount": 125, "active": True,
+     "asset_class": None, "start_date": "2026-12-01", "frequency": "monthly", "portfolio_position_id": "p3"},
+    {"id": "x", "name": "Viejo", "asset_name": "X", "amount": 10, "active": False,
+     "asset_class": None, "start_date": "2026-01-01", "frequency": "monthly", "portfolio_position_id": None},
+]
+
+
+@pytest.mark.parametrize("ref,expected", [("g", "g"), ("oro (igln)", "g"), ("MSCI World (IWDA)", "w")])
+def test_resolves_a_plan_by_id_name_or_asset(ref, expected):
+    assert pw.resolve_plan(PLANS, ref)["id"] == expected
+
+
+def test_unknown_plan_lists_the_options():
+    with pytest.raises(pw.PlanNotFound, match="Oro \\(IGLN\\)"):
+        pw.resolve_plan(PLANS, "Apple")
+
+
+def test_plans_status_marks_pending_and_recorded_and_skips_inactive_or_future_plans():
+    contributions = [{"plan_id": "w", "date": "2026-11-01", "actual_amount": "200", "price": "100", "units": "2"}]
+
+    result = pw.plans_status(PLANS, contributions, _portfolio(), "2026-11", {"g": 150.0, "w": 200.0})
+
+    assert [r["plan"] for r in result["plans"]] == ["Oro (IGLN)", "RV Core (MSCI World)"]
+    assert result["pending"] == ["Oro (IGLN)"]
+    gold, world = result["plans"]
+    assert gold["plannedEur"] == 150.0 and gold["baseEur"] == 100.0 and gold["position"] is None
+    assert world["status"] == "registrada" and world["recorded"]["units"] == 2.0
+    assert world["position"] == "MSCI World"
+    assert "note" not in result
+
+
+def test_record_contribution_previews_and_resolves_plan_and_position():
+    client = FakeClient()
+
+    result = pw.record_plan_contribution(client, "owner", PLANS, _portfolio(), plan="oro (igln)",
+                                         month="2026-09", amount=100, price=70.5, position="IWDA")
+
+    name, params = client.calls[0]
+    assert name == "mcp_record_plan_contribution"
+    assert params["p_plan_id"] == "g" and params["p_position_id"] == "p1"
+    assert params["p_add_lot"] is True and params["p_confirm"] is False
+    assert result["applied"] is False and "note" in result
+
+
+def test_record_contribution_rejects_bad_amounts_before_calling_the_db():
+    client = FakeClient()
+    with pytest.raises(ValueError):
+        pw.record_plan_contribution(client, "owner", PLANS, _portfolio(), plan="g", month="2026-09", amount=0)
+    with pytest.raises(ValueError):
+        pw.record_plan_contribution(client, "owner", PLANS, _portfolio(), plan="g", month="2026-09",
+                                    amount=10, price=-1)
+    assert client.calls == []

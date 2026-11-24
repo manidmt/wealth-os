@@ -10,12 +10,21 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const email = new URL(req.url).searchParams.get("user_email");
-  if (!email) return corsResponse({ error: "user_email requerido" }, 400);
 
-  const { data: users } = await db.auth.admin.listUsers();
-  const user = users?.users.find((u) => u.email === email);
-  if (!user) return corsResponse({ error: "usuario no encontrado" }, 404);
+  // Solo con sesión: el propio usuario o una cuenta lectora autorizada en
+  // data_readers (el MCP), que recibe el resumen de su dueño.
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data: auth, error: authErr } = token
+    ? await db.auth.getUser(token)
+    : { data: { user: null }, error: null };
+  if (authErr || !auth.user) return corsResponse({ error: "No autorizado" }, 401);
+
+  const { data: grants } = await db
+    .from("data_readers")
+    .select("owner_id")
+    .eq("reader_id", auth.user.id);
+  if ((grants ?? []).length > 1) return corsResponse({ error: "Lector con varios dueños" }, 400);
+  const user = { id: grants?.[0]?.owner_id ?? auth.user.id };
 
   const since = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
   const { data: sigRows } = await db
@@ -49,6 +58,7 @@ serve(async (req) => {
     };
     const tr = evaluateTrigger(p.multiplier_rules?.trigger, signals, p.dry_powder?.last_fired_at ?? null);
     return {
+      plan_id: p.id,
       name: p.name,
       base_eur: plan.amount,
       multiplier: currentMultiplier(plan, signals),

@@ -259,7 +259,7 @@ def test_server_instructions_tell_the_model_what_to_do_with_partial_months():
 
 
 WRITE_TOOLS = {"create_position", "add_purchase", "update_position", "delete_position",
-               "update_lot", "delete_lot", "replace_lots"}
+               "update_lot", "delete_lot", "replace_lots", "record_plan_contribution"}
 
 
 def test_only_the_portfolio_write_tools_are_not_read_only():
@@ -268,7 +268,7 @@ def test_only_the_portfolio_write_tools_are_not_read_only():
     write_tools = [t for t in tools if t.name in WRITE_TOOLS]
 
     assert read_tools and all(t.annotations.read_only_hint for t in read_tools)
-    assert len(write_tools) == 7 and not any(t.annotations.read_only_hint for t in write_tools)
+    assert len(write_tools) == 8 and not any(t.annotations.read_only_hint for t in write_tools)
     assert next(t for t in write_tools if t.name == "delete_position").annotations.destructive_hint
 
 
@@ -315,4 +315,38 @@ def test_registers_the_expected_tools():
         "get_cash_summary",
         "list_movements",
         "list_lots",
+        "get_plans_status",
     } | WRITE_TOOLS
+
+
+def test_plans_status_falls_back_to_the_base_quota_when_routine_summary_fails(monkeypatch, server):
+    class Client:
+        class auth:
+            @staticmethod
+            def get_session():
+                raise RuntimeError("sin sesión")
+
+    monkeypatch.setattr(mcp_server, "load_config", lambda: type("C", (), {
+        "owner_user_id": "owner", "supabase_url": "https://x", "supabase_anon_key": "k"})())
+    monkeypatch.setattr(mcp_server, "get_reader_client", lambda config=None: Client())
+    monkeypatch.setattr(mcp_server.pw, "load_plans", lambda c, o: [
+        {"id": "a", "name": "Oro", "asset_name": "Gold", "amount": 100, "active": True,
+         "asset_class": "gold", "start_date": "2026-06-01", "frequency": "monthly"}])
+    monkeypatch.setattr(mcp_server.pw, "load_contributions", lambda c, o, m: [])
+
+    result = mcp_server.get_plans_status("2026-11")
+
+    assert result["pending"] == ["Oro"] and result["plans"][0]["plannedEur"] == 100.0
+    assert "cuota base" in result["note"]
+
+
+def test_plan_contribution_audit_names_the_plan_not_the_amount(monkeypatch, server):
+    monkeypatch.setattr(mcp_server, "load_config", lambda: _config(True))
+    monkeypatch.setattr(mcp_server, "get_reader_client", lambda config=None: object())
+    monkeypatch.setattr(mcp_server.pw, "load_plans", lambda c, o: [])
+    monkeypatch.setattr(mcp_server.pw, "record_plan_contribution", lambda *a, **k: {"applied": False})
+
+    mcp_server.record_plan_contribution(plan="Oro", month="2026-11", amount=987.65, price=70)
+
+    line = json.loads(server.audit.read_text().splitlines()[-1])
+    assert line["args"]["position"] == "Oro" and "987.65" not in server.audit.read_text()

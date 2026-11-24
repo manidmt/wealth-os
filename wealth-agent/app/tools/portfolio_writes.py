@@ -212,3 +212,114 @@ def replace_lots(client, owner_id: str, portfolio: pd.DataFrame, *, position: st
         "p_lots": [_check_lot(lot, partial=False) for lot in lots],
         "p_confirm": bool(confirm),
     })
+
+
+# ─── Planes de inversión y aportaciones ───────────────────────────────────────
+
+class PlanNotFound(ValueError):
+    pass
+
+
+def resolve_plan(plans: list[dict], ref: str) -> dict:
+    """Plan a partir de su id, nombre o activo (sin distinguir mayúsculas).
+
+    Si no hay ninguno o hay varios, error con las opciones, como resolve_position.
+    """
+    ref = (ref or "").strip()
+    if not ref:
+        raise PlanNotFound("Indica el plan (nombre, activo o id)")
+    for key in ("id", "name", "asset_name"):
+        matches = [p for p in plans if str(p.get(key) or "").strip().lower() == ref.lower()]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise PlanNotFound(f"'{ref}' coincide con varios planes: {', '.join(sorted(p['name'] for p in matches))}")
+    available = ", ".join(sorted(p["name"] for p in plans)) or "ninguno"
+    raise PlanNotFound(f"No encuentro el plan '{ref}'. Planes: {available}")
+
+
+def load_plans(client, owner_id: str) -> list[dict]:
+    return (
+        client.table("investment_plans")
+        .select("id, name, asset_name, rule_type, amount, frequency, active, asset_class, start_date, "
+                "portfolio_position_id")
+        .eq("user_id", owner_id)
+        .order("name")
+        .execute()
+        .data
+    ) or []
+
+
+def load_contributions(client, owner_id: str, month: str) -> list[dict]:
+    return (
+        client.table("plan_contributions")
+        .select("plan_id, date, planned_amount, actual_amount, price, units")
+        .eq("user_id", owner_id)
+        .eq("date", f"{month}-01")
+        .execute()
+        .data
+    ) or []
+
+
+def plans_status(plans: list[dict], contributions: list[dict], portfolio: pd.DataFrame, month: str,
+                 strategy_quotas: dict | None) -> dict:
+    """Para cada plan activo del mes: lo previsto y si la aportación ya está registrada.
+
+    strategy_quotas: {plan_id: cuota efectiva €} de los planes con estrategia; None
+    si no se pudieron calcular (entonces se usa la cuota base).
+    """
+    by_plan = {c["plan_id"]: c for c in contributions}
+    names = {}
+    if portfolio is not None and not portfolio.empty and {"id", "asset_name"} <= set(portfolio.columns):
+        names = dict(zip(portfolio["id"].astype(str), portfolio["asset_name"].astype(str)))
+    rows, pending = [], []
+    for p in plans:
+        if not p.get("active") or str(p.get("start_date") or "")[:7] > month:
+            continue
+        base = None if p.get("amount") is None else float(p["amount"])
+        planned = base
+        if p.get("asset_class") and strategy_quotas and p["id"] in strategy_quotas:
+            planned = strategy_quotas[p["id"]]
+        c = by_plan.get(p["id"])
+        row = {
+            "plan": p["name"],
+            "asset": p["asset_name"],
+            "frequency": p.get("frequency"),
+            "plannedEur": planned,
+            "baseEur": base,
+            "position": names.get(str(p.get("portfolio_position_id"))) if p.get("portfolio_position_id") else None,
+            "status": "registrada" if c else "pendiente",
+        }
+        if c:
+            row["recorded"] = {
+                "amountEur": None if c.get("actual_amount") is None else float(c["actual_amount"]),
+                "price": None if c.get("price") is None else float(c["price"]),
+                "units": None if c.get("units") is None else float(c["units"]),
+            }
+        else:
+            pending.append(p["name"])
+        rows.append(row)
+    result = {"month": month, "plans": rows, "pending": pending}
+    if strategy_quotas is None and any(p.get("asset_class") for p in plans):
+        result["note"] = "No se pudo calcular la cuota de estrategia: plannedEur es la cuota base."
+    return result
+
+
+def record_plan_contribution(client, owner_id: str, plans: list[dict], portfolio: pd.DataFrame, *, plan: str,
+                             month: str, amount: float, price=None, add_lot=True, position=None,
+                             confirm=False) -> dict:
+    if amount is None or float(amount) <= 0:
+        raise ValueError("amount debe ser mayor que 0")
+    if price is not None and float(price) <= 0:
+        raise ValueError("price debe ser mayor que 0")
+    target = resolve_plan(plans, plan)
+    return _rpc(client, "mcp_record_plan_contribution", {
+        "p_owner": owner_id,
+        "p_plan_id": target["id"],
+        "p_month": month,
+        "p_amount": float(amount),
+        "p_price": _num(price),
+        "p_add_lot": bool(add_lot),
+        "p_position_id": resolve_position(portfolio, position) if position else None,
+        "p_confirm": bool(confirm),
+    })
