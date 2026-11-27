@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeAllocation, DEFAULT_SETTINGS } from "./allocation";
+import { computeAllocation, suggestContribution, DEFAULT_SETTINGS } from "./allocation";
 import type { PortfolioPosition } from "./portfolio-api";
 import type { CashAccount } from "./cash";
 
@@ -309,5 +309,117 @@ describe("computeAllocation", () => {
     expect(withLiquidity.investableCashEur).toBe(500);
     expect(withLiquidity.sleeves.rf.valueEur).toBe(500);
     expect(withLiquidity.coreTotalEur).toBe(500);
+  });
+});
+
+describe("suggestContribution", () => {
+  it("splits 1000 EUR on the spec reference dataset to gold and btc", () => {
+    const allocation = computeAllocation({
+      positions: referencePositions(),
+      cashAccounts: referenceCash(),
+      settings: DEFAULT_SETTINGS,
+    });
+
+    const split = suggestContribution(1000, allocation, DEFAULT_SETTINGS);
+
+    expect(split).toEqual({
+      rv: 0,
+      rf: 0,
+      gold: 531.04,
+      btc: 468.96,
+    });
+    expect(split.rv + split.rf + split.gold + split.btc).toBeCloseTo(1000, 2);
+  });
+
+  it("returns zeros for zero or negative contributions", () => {
+    const allocation = computeAllocation({
+      positions: referencePositions(),
+      cashAccounts: referenceCash(),
+      settings: DEFAULT_SETTINGS,
+    });
+
+    expect(suggestContribution(0, allocation, DEFAULT_SETTINGS)).toEqual({
+      rv: 0,
+      rf: 0,
+      gold: 0,
+      btc: 0,
+    });
+    expect(suggestContribution(-50, allocation, DEFAULT_SETTINGS)).toEqual({
+      rv: 0,
+      rf: 0,
+      gold: 0,
+      btc: 0,
+    });
+  });
+
+  it("returns zeros when core total is 0 and all target weights are 0", () => {
+    const zeroSettings = {
+      ...DEFAULT_SETTINGS,
+      targetRv: 0,
+      targetRf: 0,
+      targetGold: 0,
+      targetBtc: 0,
+    };
+    const allocation = computeAllocation({
+      positions: [],
+      cashAccounts: [],
+      settings: zeroSettings,
+    });
+
+    expect(suggestContribution(1000, allocation, zeroSettings)).toEqual({
+      rv: 0,
+      rf: 0,
+      gold: 0,
+      btc: 0,
+    });
+  });
+
+  it("covers all needs and distributes the remainder by target weights for a large contribution", () => {
+    const allocation = computeAllocation({
+      positions: referencePositions(),
+      cashAccounts: referenceCash(),
+      settings: DEFAULT_SETTINGS,
+    });
+
+    const split = suggestContribution(50000, allocation, DEFAULT_SETTINGS);
+
+    // Every sleeve receives purchases in the second case (including previously over-weight rv)
+    expect(split.rv).toBeCloseTo(19789.82, 2);
+    expect(split.rf).toBeCloseTo(7673.23, 2);
+    expect(split.gold).toBeCloseTo(10954.29, 2);
+    expect(split.btc).toBeCloseTo(11582.66, 2);
+    expect(split.rv + split.rf + split.gold + split.btc).toBeCloseTo(50000, 2);
+  });
+
+  it("assigns the rounding residual to the sleeve with the largest amount", () => {
+    // Empty core with weights 40 / 30 / 30 / 0 and 100 EUR -> exact thirds?
+    // Use weights 50 / 25 / 25 / 0 with 100.01 EUR -> 50.005, 25.0025, 25.0025
+    // Rounded: 50.01, 25.00, 25.00 -> sum 100.01.
+    // Better: 60 / 20 / 20 / 0 with 10.01 EUR -> 6.006 (601), 2.002 (200), 2.002 (200) -> 1001.
+    // With 34 / 33 / 33 / 0 and 100 EUR: 34.00, 33.00, 33.00 -> exact.
+    // With weights 50 / 25 / 25 / 0 and 0.03 EUR -> 0.015 (2c), 0.0075 (1c), 0.0075 (1c) -> sum 4c vs 3c, diff -1c goes to largest (rv: 2c -> 1c)!
+    // Wait: let's also test +1c residual: weights 33.34 / 33.33 / 33.33 / 0 or 50 / 16.66 / 16.67 / 16.67?
+    // Even simpler: empty core with target weights 70 / 10 / 10 / 10 and amount 0.04 EUR -> 0.028 (3c), 0.004 (0c), 0.004 (0c), 0.004 (0c) -> sum 3c vs 4c, diff +1c goes to largest (rv: 3c -> 4c)!
+    const customSettings = {
+      ...DEFAULT_SETTINGS,
+      targetRv: 70,
+      targetRf: 10,
+      targetGold: 10,
+      targetBtc: 10,
+    };
+    const allocation = computeAllocation({
+      positions: [],
+      cashAccounts: [],
+      settings: customSettings,
+    });
+
+    const split = suggestContribution(0.04, allocation, customSettings);
+    expect(split).toEqual({
+      rv: 0.04,
+      rf: 0,
+      gold: 0,
+      btc: 0,
+    });
+    expect(Math.round((split.rv + split.rf + split.gold + split.btc) * 100)).toBe(4);
   });
 });

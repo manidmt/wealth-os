@@ -180,3 +180,71 @@ export function computeAllocation(input: {
     unclassified,
   };
 }
+
+/** Suggest a buy-only contribution split in EUR rounded to cents. */
+export function suggestContribution(
+  amountEur: number,
+  allocation: AllocationResult,
+  settings: AllocationSettings,
+): Record<Sleeve, number> {
+  const zero: Record<Sleeve, number> = { rv: 0, rf: 0, gold: 0, btc: 0 };
+  if (!Number.isFinite(amountEur)) return zero;
+
+  const totalCents = Math.round(amountEur * 100);
+  if (totalCents <= 0) return zero;
+
+  const targets = targetPctBySleeve(settings);
+  const totalTarget = targets.rv + targets.rf + targets.gold + targets.btc;
+  if (totalTarget <= 0) return zero;
+
+  const amount = totalCents / 100;
+  const postCore = allocation.coreTotalEur + amount;
+
+  const need: Record<Sleeve, number> = { rv: 0, rf: 0, gold: 0, btc: 0 };
+  let sumNeed = 0;
+
+  for (const sleeve of SLEEVES) {
+    if (allocation.sleeves[sleeve].status === "over") continue;
+    const targetVal = (targets[sleeve] / totalTarget) * postCore;
+    const sleeveNeed = Math.max(0, targetVal - allocation.sleeves[sleeve].valueEur);
+    need[sleeve] = sleeveNeed;
+    sumNeed += sleeveNeed;
+  }
+
+  const raw: Record<Sleeve, number> = { rv: 0, rf: 0, gold: 0, btc: 0 };
+  if (sumNeed >= amount && sumNeed > 0) {
+    for (const sleeve of SLEEVES) {
+      raw[sleeve] = amount * (need[sleeve] / sumNeed);
+    }
+  } else {
+    const rest = amount - sumNeed;
+    for (const sleeve of SLEEVES) {
+      raw[sleeve] = need[sleeve] + rest * (targets[sleeve] / totalTarget);
+    }
+  }
+
+  const cents: Record<Sleeve, number> = { rv: 0, rf: 0, gold: 0, btc: 0 };
+  let sumCents = 0;
+  let largestSleeve: Sleeve = "rv";
+  let largestRawCents = -1;
+
+  for (const sleeve of SLEEVES) {
+    const rawCents = raw[sleeve] * 100;
+    const rounded = Math.round(rawCents);
+    cents[sleeve] = rounded;
+    sumCents += rounded;
+    if (rawCents > largestRawCents) {
+      largestRawCents = rawCents;
+      largestSleeve = sleeve;
+    }
+  }
+
+  cents[largestSleeve] += totalCents - sumCents;
+
+  return {
+    rv: cents.rv / 100,
+    rf: cents.rf / 100,
+    gold: cents.gold / 100,
+    btc: cents.btc / 100,
+  };
+}
