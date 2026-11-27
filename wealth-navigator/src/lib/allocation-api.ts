@@ -148,10 +148,8 @@ export function useSetCashRole() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error } = await (supabase as any)
         .from("cash_accounts")
-        .update({
-          cash_role: input.cashRole,
-          updated_at: new Date().toISOString(),
-        })
+        // No tocar updated_at: marca la frescura del saldo, no la del rol.
+        .update({ cash_role: input.cashRole })
         .eq("id", input.id);
       if (error) throw error;
     },
