@@ -16,6 +16,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import type { Sleeve } from "@/lib/allocation";
+import { useSetPositionAllocation } from "@/lib/allocation-api";
 import {
   ASSET_TYPE_LABELS,
   COMMON_CURRENCIES,
@@ -27,6 +30,21 @@ import {
 } from "@/lib/portfolio-api";
 import { PositionLotsTable } from "@/components/app/PositionLotsTable";
 import { useCreateLot } from "@/lib/position-lots-api";
+
+type AllocRoleValue = "unclassified" | "core" | "satellite";
+
+const ALLOC_ROLE_OPTIONS: { value: AllocRoleValue; label: string }[] = [
+  { value: "unclassified", label: "Sin clasificar" },
+  { value: "core", label: "Core" },
+  { value: "satellite", label: "Satélite" },
+];
+
+const SLEEVE_OPTIONS: { value: Sleeve; label: string }[] = [
+  { value: "rv", label: "Renta variable" },
+  { value: "rf", label: "Renta fija y liquidez" },
+  { value: "gold", label: "Oro" },
+  { value: "btc", label: "Bitcoin" },
+];
 
 type Props =
   | { mode: "create"; open: boolean; onOpenChange: (o: boolean) => void }
@@ -52,6 +70,7 @@ export function PositionSheet(props: Props) {
   const createPosition = useCreatePosition();
   const updatePosition = useUpdatePosition();
   const createLot = useCreateLot();
+  const setAllocation = useSetPositionAllocation();
 
   const [assetName, setAssetName] = useState("");
   const [ticker, setTicker] = useState("");
@@ -65,6 +84,13 @@ export function PositionSheet(props: Props) {
   const [currency, setCurrency] = useState("EUR");
   const [notes, setNotes] = useState("");
   const [date, setDate] = useState(todayStr());
+
+  // allocation (edit mode)
+  const [allocRole, setAllocRole] = useState<AllocRoleValue>("unclassified");
+  const [allocSleeve, setAllocSleeve] = useState<Sleeve | "">("");
+  const [frozen, setFrozen] = useState(false);
+  const [btcProxy, setBtcProxy] = useState(false);
+  const [allocError, setAllocError] = useState<string | null>(null);
 
   // add-shares mode
   const [addQty, setAddQty] = useState("");
@@ -86,6 +112,11 @@ export function PositionSheet(props: Props) {
       setCurrency(position.currency);
       setNotes(position.notes);
       setDate(position.openedAt.slice(0, 10));
+      setAllocRole(position.allocRole ?? "unclassified");
+      setAllocSleeve(position.allocSleeve ?? "");
+      setFrozen(position.frozen);
+      setBtcProxy(position.btcProxy);
+      setAllocError(null);
     } else {
       setAssetName("");
       setTicker("");
@@ -99,6 +130,11 @@ export function PositionSheet(props: Props) {
       setCurrency("EUR");
       setNotes("");
       setDate(todayStr());
+      setAllocRole("unclassified");
+      setAllocSleeve("");
+      setFrozen(false);
+      setBtcProxy(false);
+      setAllocError(null);
     }
     setAddQty("");
     setAddPrice("");
@@ -121,7 +157,11 @@ export function PositionSheet(props: Props) {
       ? (existingQty * existingAvg + addQtyNum * addPriceNum) / newTotalQty
       : existingAvg;
 
-  const isPending = createPosition.isPending || updatePosition.isPending || createLot.isPending;
+  const isPending =
+    createPosition.isPending ||
+    updatePosition.isPending ||
+    createLot.isPending ||
+    setAllocation.isPending;
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -160,6 +200,12 @@ export function PositionSheet(props: Props) {
     const price = n(currentPrice) || avg;
     if (!assetName || !resolvedPlatform || qty <= 0 || avg < 0) return;
 
+    if (allocRole === "core" && !allocSleeve) {
+      setAllocError("Selecciona un tramo para las posiciones Core.");
+      return;
+    }
+    setAllocError(null);
+
     await updatePosition.mutateAsync({
       id: position.id,
       assetName,
@@ -170,6 +216,13 @@ export function PositionSheet(props: Props) {
       currentPrice: price,
       currency,
       notes: notes.trim() || undefined,
+    });
+    await setAllocation.mutateAsync({
+      id: position.id,
+      allocRole: allocRole === "unclassified" ? null : allocRole,
+      allocSleeve: allocRole === "core" ? (allocSleeve as Sleeve) : null,
+      frozen,
+      btcProxy,
     });
     onOpenChange(false);
   }
@@ -497,6 +550,91 @@ export function PositionSheet(props: Props) {
               />
             </div>
 
+            {mode === "edit" && (
+              <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                <div className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                  Asignación
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="pos-alloc-role" className="text-[12px]">
+                    Rol
+                  </Label>
+                  <Select
+                    value={allocRole}
+                    onValueChange={(v) => {
+                      const next = v as AllocRoleValue;
+                      setAllocRole(next);
+                      if (next !== "core") setAllocError(null);
+                    }}
+                  >
+                    <SelectTrigger id="pos-alloc-role" className="text-[13px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ALLOC_ROLE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value} className="text-[13px]">
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {allocRole === "core" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pos-alloc-sleeve" className="text-[12px]">
+                      Tramo
+                    </Label>
+                    <Select
+                      value={allocSleeve}
+                      onValueChange={(v) => {
+                        setAllocSleeve(v as Sleeve);
+                        setAllocError(null);
+                      }}
+                    >
+                      <SelectTrigger id="pos-alloc-sleeve" className="text-[13px]">
+                        <SelectValue placeholder="Selecciona un tramo…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SLEEVE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value} className="text-[13px]">
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {allocError && <p className="text-[12px] text-destructive">{allocError}</p>}
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <Label htmlFor="pos-frozen" className="text-[12px] font-normal">
+                    Congelada (sin nuevas compras)
+                  </Label>
+                  <Switch
+                    id="pos-frozen"
+                    checked={frozen}
+                    onCheckedChange={setFrozen}
+                    className="shrink-0"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="pos-btc-proxy" className="text-[12px] font-normal">
+                    Cuenta como exposición a bitcoin
+                  </Label>
+                  <Switch
+                    id="pos-btc-proxy"
+                    checked={btcProxy}
+                    onCheckedChange={setBtcProxy}
+                    className="shrink-0"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-3 pt-2">
               <button
                 type="button"
@@ -518,7 +656,10 @@ export function PositionSheet(props: Props) {
               </Button>
             </div>
 
-            {(createPosition.isError || updatePosition.isError || createLot.isError) && (
+            {(createPosition.isError ||
+              updatePosition.isError ||
+              createLot.isError ||
+              setAllocation.isError) && (
               <p className="text-[12px] text-destructive">Error al guardar. Inténtalo de nuevo.</p>
             )}
           </form>
