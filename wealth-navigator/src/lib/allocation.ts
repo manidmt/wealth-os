@@ -1,4 +1,9 @@
+import type { CashAccount } from "./cash";
+import type { PortfolioPosition } from "./portfolio-api";
+
 export type Sleeve = "rv" | "rf" | "gold" | "btc";
+
+export const SLEEVES: readonly Sleeve[] = ["rv", "rf", "gold", "btc"] as const;
 
 export type AllocationSettings = {
   targetRv: number;
@@ -21,3 +26,157 @@ export const DEFAULT_SETTINGS: AllocationSettings = {
   bandPts: 5,
   ritualMonth: 1,
 };
+
+export type SleeveStatus = "ok" | "over" | "under";
+
+export type SleeveAllocation = {
+  valueEur: number;
+  weightPct: number;
+  targetPct: number;
+  devPts: number;
+  status: SleeveStatus;
+};
+
+export type AllocationResult = {
+  emergency: {
+    targetEur: number;
+    fundedEur: number;
+    missingEur: number;
+  };
+  investableCashEur: number;
+  sleeves: Record<Sleeve, SleeveAllocation>;
+  coreTotalEur: number;
+  satellites: {
+    valueEur: number;
+    weightPct: number;
+    capPct: number;
+    overCap: boolean;
+    positions: PortfolioPosition[];
+  };
+  investableEur: number;
+  btcExposure: {
+    directEur: number;
+    proxyEur: number;
+    totalEur: number;
+    pctOfInvestable: number;
+  };
+  unclassified: PortfolioPosition[];
+};
+
+function targetPctBySleeve(settings: AllocationSettings): Record<Sleeve, number> {
+  return {
+    rv: settings.targetRv,
+    rf: settings.targetRf,
+    gold: settings.targetGold,
+    btc: settings.targetBtc,
+  };
+}
+
+function sleeveStatus(devPts: number, bandPts: number): SleeveStatus {
+  if (Math.abs(devPts) <= bandPts) return "ok";
+  return devPts > bandPts ? "over" : "under";
+}
+
+/** Compute core-satellite allocation, emergency cushion, and BTC exposure. */
+export function computeAllocation(input: {
+  positions: PortfolioPosition[];
+  cashAccounts: CashAccount[];
+  settings: AllocationSettings;
+}): AllocationResult {
+  const { positions, cashAccounts, settings } = input;
+
+  let emergencyBalance = 0;
+  let liquidityBalance = 0;
+  for (const account of cashAccounts) {
+    if (account.cash_role === "emergency") {
+      emergencyBalance += account.balance;
+    } else if (account.cash_role === "liquidity") {
+      liquidityBalance += account.balance;
+    }
+  }
+
+  const targetEur = Math.max(0, settings.emergencyTargetEur);
+  const fundedEur = Math.max(0, Math.min(targetEur, emergencyBalance));
+  const missingEur = Math.max(0, targetEur - fundedEur);
+  const investableCashEur = Math.max(0, emergencyBalance - fundedEur) + liquidityBalance;
+
+  const sleeveValues: Record<Sleeve, number> = {
+    rv: 0,
+    rf: investableCashEur,
+    gold: 0,
+    btc: 0,
+  };
+  const satellitePositions: PortfolioPosition[] = [];
+  const unclassified: PortfolioPosition[] = [];
+  let satellitesValueEur = 0;
+  let proxyEur = 0;
+
+  for (const pos of positions) {
+    if (pos.allocRole === "core" && pos.allocSleeve !== null) {
+      sleeveValues[pos.allocSleeve] += pos.marketValueEur;
+      if (pos.btcProxy && pos.allocSleeve !== "btc") {
+        proxyEur += pos.marketValueEur;
+      }
+    } else if (pos.allocRole === "satellite") {
+      satellitePositions.push(pos);
+      satellitesValueEur += pos.marketValueEur;
+      if (pos.btcProxy) {
+        proxyEur += pos.marketValueEur;
+      }
+    } else {
+      unclassified.push(pos);
+    }
+  }
+
+  const coreTotalEur =
+    sleeveValues.rv + sleeveValues.rf + sleeveValues.gold + sleeveValues.btc;
+
+  const targets = targetPctBySleeve(settings);
+  const sleeves = {} as Record<Sleeve, SleeveAllocation>;
+  for (const sleeve of SLEEVES) {
+    const valueEur = sleeveValues[sleeve];
+    const weightPct = coreTotalEur > 0 ? (valueEur / coreTotalEur) * 100 : 0;
+    const targetPct = targets[sleeve];
+    const devPts = weightPct - targetPct;
+    sleeves[sleeve] = {
+      valueEur,
+      weightPct,
+      targetPct,
+      devPts,
+      status: sleeveStatus(devPts, settings.bandPts),
+    };
+  }
+
+  const investableEur = coreTotalEur + satellitesValueEur;
+  const satWeightPct = investableEur > 0 ? (satellitesValueEur / investableEur) * 100 : 0;
+
+  const directEur = sleeveValues.btc;
+  const btcTotalEur = directEur + proxyEur;
+  const btcPctOfInvestable = investableEur > 0 ? (btcTotalEur / investableEur) * 100 : 0;
+
+  return {
+    emergency: {
+      targetEur,
+      fundedEur,
+      missingEur,
+    },
+    investableCashEur,
+    sleeves,
+    coreTotalEur,
+    satellites: {
+      valueEur: satellitesValueEur,
+      weightPct: satWeightPct,
+      capPct: settings.satelliteCapPct,
+      overCap: satWeightPct > settings.satelliteCapPct,
+      positions: satellitePositions,
+    },
+    investableEur,
+    btcExposure: {
+      directEur,
+      proxyEur,
+      totalEur: btcTotalEur,
+      pctOfInvestable: btcPctOfInvestable,
+    },
+    unclassified,
+  };
+}
