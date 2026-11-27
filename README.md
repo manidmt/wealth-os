@@ -1,6 +1,6 @@
 # Wealth OS
 
-A personal finance and investment tracking app: expense/income tracking, portfolio positions with per-purchase lots, and a DCA-style investment planning module, backed by Supabase.
+A personal finance and investment tracking app: expense/income tracking, portfolio positions with per-purchase lots, and a DCA-style investment planning module, backed by Supabase. Portfolio incluye una vista de asignación core-satélite con pesos objetivo, tope de satélites, colchón de emergencia y reparto de aportaciones.
 
 - `wealth-navigator/` — frontend (Vite + React + TanStack + Supabase). Originally sourced from `manidmt/wealth-navigator`.
 - `wealth-agent/` — FastAPI chat assistant over the app's financial data (fork of `LCabelloC/wealth-agent`).
