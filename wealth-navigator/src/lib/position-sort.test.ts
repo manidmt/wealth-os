@@ -27,6 +27,10 @@ function pos(overrides: Partial<PortfolioPosition>): PortfolioPosition {
     marketValueEur: 1,
     pnlValueEur: 0,
     portfolioWeight: 0,
+    allocRole: null,
+    allocSleeve: null,
+    frozen: false,
+    btcProxy: false,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { ...base, ...overrides } as any as PortfolioPosition;
