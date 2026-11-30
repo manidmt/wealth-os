@@ -6,6 +6,7 @@ import { KpiCard } from "@/components/app/KpiCard";
 import { PlatformBadge } from "@/components/app/PlatformBadge";
 import { PositionDrawer } from "@/components/app/PositionDrawer";
 import { PositionSheet } from "@/components/app/PositionSheet";
+import { AllocationTab } from "@/components/portfolio/AllocationTab";
 import { BarList, DonutChart } from "@/components/charts/charts";
 import { useMoney } from "@/components/app/CurrencyProvider";
 import { useDashboard } from "@/hooks/use-dashboard";
@@ -54,6 +55,7 @@ function PortfolioPage() {
   const data = useDashboard();
   const { data: positions = [], isLoading } = usePortfolioPositions();
   const money = useMoney();
+  const [tab, setTab] = useState<"posiciones" | "objetivo">("posiciones");
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<PortfolioPosition | null>(null);
 
@@ -185,269 +187,292 @@ function PortfolioPage() {
         }
       />
 
-      <div className="space-y-10 px-4 py-8 md:px-8">
-        <section className="grid gap-5 sm:grid-cols-2">
-          <KpiCard
-            accent="primary"
-            label="Valor de mercado"
-            value={money.format(total)}
-            hint={
-              <span className="inline-flex items-center gap-2">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-primary-foreground/40" />
-                  <span className="relative h-1.5 w-1.5 rounded-full bg-primary-foreground/80" />
+      <div className="px-4 pt-4 md:px-8">
+        <div className="flex gap-1 border-b border-border">
+          {(["posiciones", "objetivo"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={`-mb-px border-b-2 px-4 py-2.5 text-[13px] font-medium transition ${
+                tab === t
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t === "posiciones" ? "Posiciones" : "Objetivo"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === "objetivo" ? (
+        <AllocationTab onSwitchToPositions={() => setTab("posiciones")} />
+      ) : (
+        <div className="space-y-10 px-4 py-8 md:px-8">
+          <section className="grid gap-5 sm:grid-cols-2">
+            <KpiCard
+              accent="primary"
+              label="Valor de mercado"
+              value={money.format(total)}
+              hint={
+                <span className="inline-flex items-center gap-2">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-primary-foreground/40" />
+                    <span className="relative h-1.5 w-1.5 rounded-full bg-primary-foreground/80" />
+                  </span>
+                  {freshness} · {positions.length} posiciones · {platforms.length} plataformas
                 </span>
-                {freshness} · {positions.length} posiciones · {platforms.length} plataformas
-              </span>
-            }
-          />
-          <KpiCard
-            label="P&L no realizado"
-            value={
-              <span className={pnlTotal >= 0 ? "text-positive" : "text-negative"}>
-                {pnlTotal >= 0 ? "+" : ""}
-                {money.format(pnlTotal)}
-              </span>
-            }
-            hint={
-              pnlPctTotal != null
-                ? `${pnlPctTotal >= 0 ? "+" : ""}${pnlPctTotal.toFixed(2)}% sobre coste · base ${money.format(costBasisTotal)}`
-                : "Sin coste registrado"
-            }
-          />
-        </section>
+              }
+            />
+            <KpiCard
+              label="P&L no realizado"
+              value={
+                <span className={pnlTotal >= 0 ? "text-positive" : "text-negative"}>
+                  {pnlTotal >= 0 ? "+" : ""}
+                  {money.format(pnlTotal)}
+                </span>
+              }
+              hint={
+                pnlPctTotal != null
+                  ? `${pnlPctTotal >= 0 ? "+" : ""}${pnlPctTotal.toFixed(2)}% sobre coste · base ${money.format(costBasisTotal)}`
+                  : "Sin coste registrado"
+              }
+            />
+          </section>
 
-        <section className="grid gap-5 lg:grid-cols-2">
+          <section className="grid gap-5 lg:grid-cols-2">
+            <SectionCard
+              title="Por categoría"
+              description="Peso de cada tipo de activo. Pulsa un segmento para filtrar la tabla."
+              askPrompt="¿Cómo está repartido mi portfolio por tipo de activo y dónde hay sobreexposición?"
+            >
+              <DonutChart data={byCategory} total={total} onSelect={setCategoryFilter} />
+            </SectionCard>
+            <SectionCard
+              title="Por plataforma"
+              description="Distribución entre brokers y custodios. Pulsa una plataforma para filtrar la tabla."
+              askPrompt="¿En qué plataformas tengo más concentración y cuál es el riesgo asociado?"
+            >
+              <BarList items={byPlatform} total={total} onSelect={setPlatformFilter} />
+            </SectionCard>
+          </section>
+
           <SectionCard
-            title="Por categoría"
-            description="Peso de cada tipo de activo. Pulsa un segmento para filtrar la tabla."
-            askPrompt="¿Cómo está repartido mi portfolio por tipo de activo y dónde hay sobreexposición?"
+            title="Posiciones"
+            description="Pulsa una fila para ver el detalle, editar o registrar una compra."
+            askPrompt="Revisa mis posiciones: cuáles destacan, cuáles deberían reducirse y propuestas de rebalance."
           >
-            <DonutChart data={byCategory} total={total} onSelect={setCategoryFilter} />
-          </SectionCard>
-          <SectionCard
-            title="Por plataforma"
-            description="Distribución entre brokers y custodios. Pulsa una plataforma para filtrar la tabla."
-            askPrompt="¿En qué plataformas tengo más concentración y cuál es el riesgo asociado?"
-          >
-            <BarList items={byPlatform} total={total} onSelect={setPlatformFilter} />
-          </SectionCard>
-        </section>
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                  Tipo
+                </span>
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="h-8 w-[160px] text-[12.5px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    {categories.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                  Plataforma
+                </span>
+                <Select value={platformFilter} onValueChange={setPlatformFilter}>
+                  <SelectTrigger className="h-8 w-[180px] text-[12.5px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas</SelectItem>
+                    {platforms.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {hasFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter("all");
+                    setPlatformFilter("all");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11.5px] text-muted-foreground transition hover:text-foreground"
+                >
+                  <X className="h-3 w-3" /> Limpiar
+                </button>
+              )}
+              <div className="ml-auto text-[12px] tabular-nums text-muted-foreground">
+                {filtered.length} de {positions.length} ·{" "}
+                <span className="text-foreground">{money.format(filteredTotal)}</span>
+              </div>
+            </div>
 
-        <SectionCard
-          title="Posiciones"
-          description="Pulsa una fila para ver el detalle, editar o registrar una compra."
-          askPrompt="Revisa mis posiciones: cuáles destacan, cuáles deberían reducirse y propuestas de rebalance."
-        >
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                Tipo
-              </span>
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="h-8 w-[160px] text-[12.5px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos</SelectItem>
-                  {categories.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                Plataforma
-              </span>
-              <Select value={platformFilter} onValueChange={setPlatformFilter}>
-                <SelectTrigger className="h-8 w-[180px] text-[12.5px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas</SelectItem>
-                  {platforms.map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {p}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {hasFilter && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCategoryFilter("all");
-                  setPlatformFilter("all");
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11.5px] text-muted-foreground transition hover:text-foreground"
-              >
-                <X className="h-3 w-3" /> Limpiar
-              </button>
-            )}
-            <div className="ml-auto text-[12px] tabular-nums text-muted-foreground">
-              {filtered.length} de {positions.length} ·{" "}
-              <span className="text-foreground">{money.format(filteredTotal)}</span>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full min-w-[520px] text-[13px]">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                  <th className="px-4 py-3 font-medium">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("assetName")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      Activo <SortArrow active={sortKey === "assetName"} dir={sortDir} />
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("platform")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      Plataforma <SortArrow active={sortKey === "platform"} dir={sortDir} />
-                    </button>
-                  </th>
-                  <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("quantity")}
-                      className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
-                    >
-                      Cantidad <SortArrow active={sortKey === "quantity"} dir={sortDir} />
-                    </button>
-                  </th>
-                  <th className="hidden px-4 py-3 font-medium text-right md:table-cell">
-                    <div className="inline-flex w-full items-center justify-end gap-1">
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[520px] text-[13px]">
+                <thead className="bg-muted/40">
+                  <tr className="text-left text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <th className="px-4 py-3 font-medium">
                       <button
                         type="button"
-                        onClick={() => setPnlMode((m) => (m === "pct" ? "eur" : "pct"))}
-                        className="hover:text-foreground"
-                        title="Cambiar entre % y €"
+                        onClick={() => toggleSort("assetName")}
+                        className="inline-flex items-center gap-1 hover:text-foreground"
                       >
-                        P/L {pnlMode === "pct" ? "%" : "€"}
+                        Activo <SortArrow active={sortKey === "assetName"} dir={sortDir} />
                       </button>
+                    </th>
+                    <th className="px-4 py-3 font-medium">
                       <button
                         type="button"
-                        onClick={() => toggleSort("pnl")}
-                        className="hover:text-foreground"
-                        aria-label="Ordenar por P/L"
+                        onClick={() => toggleSort("platform")}
+                        className="inline-flex items-center gap-1 hover:text-foreground"
                       >
-                        <SortArrow active={sortKey === "pnl"} dir={sortDir} />
+                        Plataforma <SortArrow active={sortKey === "platform"} dir={sortDir} />
                       </button>
-                    </div>
-                  </th>
-                  <th className="px-4 py-3 font-medium text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("marketValueEur")}
-                      className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
-                    >
-                      Valor <SortArrow active={sortKey === "marketValueEur"} dir={sortDir} />
-                    </button>
-                  </th>
-                  <th className="px-4 py-3 font-medium text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort("weight")}
-                      className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
-                    >
-                      Peso <SortArrow active={sortKey === "weight"} dir={sortDir} />
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {isLoading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={i}>
-                      <td colSpan={6} className="px-4 py-3">
-                        <div className="h-4 animate-pulse rounded bg-muted/40" />
-                      </td>
-                    </tr>
-                  ))
-                ) : filtered.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-10 text-center text-[12.5px] text-muted-foreground"
-                    >
-                      {positions.length === 0
-                        ? "Sin posiciones. Añade tu primera posición con el botón de arriba."
-                        : "No hay posiciones con esos filtros."}
-                    </td>
+                    </th>
+                    <th className="hidden px-4 py-3 font-medium text-right sm:table-cell">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("quantity")}
+                        className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
+                      >
+                        Cantidad <SortArrow active={sortKey === "quantity"} dir={sortDir} />
+                      </button>
+                    </th>
+                    <th className="hidden px-4 py-3 font-medium text-right md:table-cell">
+                      <div className="inline-flex w-full items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setPnlMode((m) => (m === "pct" ? "eur" : "pct"))}
+                          className="hover:text-foreground"
+                          title="Cambiar entre % y €"
+                        >
+                          P/L {pnlMode === "pct" ? "%" : "€"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("pnl")}
+                          className="hover:text-foreground"
+                          aria-label="Ordenar por P/L"
+                        >
+                          <SortArrow active={sortKey === "pnl"} dir={sortDir} />
+                        </button>
+                      </div>
+                    </th>
+                    <th className="px-4 py-3 font-medium text-right">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("marketValueEur")}
+                        className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
+                      >
+                        Valor <SortArrow active={sortKey === "marketValueEur"} dir={sortDir} />
+                      </button>
+                    </th>
+                    <th className="px-4 py-3 font-medium text-right">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort("weight")}
+                        className="inline-flex w-full items-center justify-end gap-1 hover:text-foreground"
+                      >
+                        Peso <SortArrow active={sortKey === "weight"} dir={sortDir} />
+                      </button>
+                    </th>
                   </tr>
-                ) : (
-                  sorted.map((p) => {
-                    const w = total > 0 ? (p.marketValueEur / total) * 100 : 0;
-                    const pnlPositive = p.pnlPct != null && p.pnlPct > 0;
-                    const pnlNegative = p.pnlPct != null && p.pnlPct < 0;
-                    return (
-                      <tr
-                        key={p.id}
-                        onClick={() => setSelected(p)}
-                        className="cursor-pointer transition hover:bg-muted/40"
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{p.assetName}</div>
-                          {p.ticker && (
-                            <div className="font-mono text-[10.5px] text-muted-foreground">
-                              {p.ticker}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          <PlatformBadge name={p.platform} />
-                        </td>
-                        <td className="hidden px-4 py-3 text-right tabular-nums text-muted-foreground sm:table-cell">
-                          {p.assetType === "broker_cash"
-                            ? "—"
-                            : p.quantity >= 1
-                              ? p.quantity.toLocaleString("es-ES")
-                              : p.quantity.toFixed(6).replace(/\.?0+$/, "")}
-                        </td>
-                        <td className="hidden px-4 py-3 text-right tabular-nums md:table-cell">
-                          {p.pnlPct != null && !p.assetType.includes("cash") ? (
-                            <span
-                              className={
-                                pnlPositive
-                                  ? "text-positive"
-                                  : pnlNegative
-                                    ? "text-negative"
-                                    : "text-muted-foreground"
-                              }
-                            >
-                              {pnlMode === "pct"
-                                ? `${pnlPositive ? "+" : ""}${(p.pnlPct * 100).toFixed(2)}%`
-                                : `${p.pnlValueEur >= 0 ? "+" : ""}${money.format1(p.pnlValueEur)}`}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums font-medium">
-                          {money.format1(p.marketValueEur)}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                          {w.toFixed(1)}%
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {isLoading ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <tr key={i}>
+                        <td colSpan={6} className="px-4 py-3">
+                          <div className="h-4 animate-pulse rounded bg-muted/40" />
                         </td>
                       </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
-      </div>
+                    ))
+                  ) : filtered.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-10 text-center text-[12.5px] text-muted-foreground"
+                      >
+                        {positions.length === 0
+                          ? "Sin posiciones. Añade tu primera posición con el botón de arriba."
+                          : "No hay posiciones con esos filtros."}
+                      </td>
+                    </tr>
+                  ) : (
+                    sorted.map((p) => {
+                      const w = total > 0 ? (p.marketValueEur / total) * 100 : 0;
+                      const pnlPositive = p.pnlPct != null && p.pnlPct > 0;
+                      const pnlNegative = p.pnlPct != null && p.pnlPct < 0;
+                      return (
+                        <tr
+                          key={p.id}
+                          onClick={() => setSelected(p)}
+                          className="cursor-pointer transition hover:bg-muted/40"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-medium">{p.assetName}</div>
+                            {p.ticker && (
+                              <div className="font-mono text-[10.5px] text-muted-foreground">
+                                {p.ticker}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            <PlatformBadge name={p.platform} />
+                          </td>
+                          <td className="hidden px-4 py-3 text-right tabular-nums text-muted-foreground sm:table-cell">
+                            {p.assetType === "broker_cash"
+                              ? "—"
+                              : p.quantity >= 1
+                                ? p.quantity.toLocaleString("es-ES")
+                                : p.quantity.toFixed(6).replace(/\.?0+$/, "")}
+                          </td>
+                          <td className="hidden px-4 py-3 text-right tabular-nums md:table-cell">
+                            {p.pnlPct != null && !p.assetType.includes("cash") ? (
+                              <span
+                                className={
+                                  pnlPositive
+                                    ? "text-positive"
+                                    : pnlNegative
+                                      ? "text-negative"
+                                      : "text-muted-foreground"
+                                }
+                              >
+                                {pnlMode === "pct"
+                                  ? `${pnlPositive ? "+" : ""}${(p.pnlPct * 100).toFixed(2)}%`
+                                  : `${p.pnlValueEur >= 0 ? "+" : ""}${money.format1(p.pnlValueEur)}`}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums font-medium">
+                            {money.format1(p.marketValueEur)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+                            {w.toFixed(1)}%
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        </div>
+      )}
 
       <PositionDrawer
         position={selectedLive}

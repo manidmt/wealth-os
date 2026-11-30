@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import type { Sleeve } from "./allocation";
 
 export type PortfolioAssetType =
   | "stock"
@@ -38,6 +39,10 @@ export type PortfolioPosition = {
   marketValueEur: number;
   pnlValueEur: number;
   portfolioWeight: number;
+  allocRole: "core" | "satellite" | null;
+  allocSleeve: Sleeve | null;
+  frozen: boolean;
+  btcProxy: boolean;
 };
 
 export const ASSET_TYPE_LABELS: Record<PortfolioAssetType, string> = {
@@ -117,6 +122,10 @@ function rowToPosition(row: any, totalMarketValueEur: number): PortfolioPosition
     marketValueEur,
     pnlValueEur,
     portfolioWeight,
+    allocRole: row.alloc_role ?? null,
+    allocSleeve: row.alloc_sleeve ?? null,
+    frozen: row.frozen ?? false,
+    btcProxy: row.btc_proxy ?? false,
   };
 }
 

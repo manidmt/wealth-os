@@ -1,3 +1,5 @@
+export type CashRole = "emergency" | "liquidity" | "excluded";
+
 export type CashAccount = {
   id: string;
   name: string;
@@ -6,6 +8,7 @@ export type CashAccount = {
   /** Presente si el saldo viene del banco (Open Banking) y no se edita a mano. */
   bank_account_uid?: string | null;
   balance_synced_at?: string | null;
+  cash_role: CashRole;
 };
 
 export type CashResolution = {

@@ -2,10 +2,25 @@ import { useState } from "react";
 import { Landmark, Plus, Trash2 } from "lucide-react";
 import { SectionCard } from "@/components/app/SectionCard";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useMoney } from "@/components/app/CurrencyProvider";
 import { useDashboard } from "@/hooks/use-dashboard";
+import { useSetCashRole } from "@/lib/allocation-api";
+import type { CashRole } from "@/lib/cash";
 import { useCashAccounts, useUpsertCashAccount, useDeleteCashAccount } from "@/lib/cash-api";
 import { useMovementsSince } from "@/lib/movements-api";
+
+const CASH_ROLE_OPTIONS: { value: CashRole; label: string }[] = [
+  { value: "emergency", label: "Emergencia" },
+  { value: "liquidity", label: "Liquidez" },
+  { value: "excluded", label: "Excluida" },
+];
 
 function syncedAgo(iso: string): string {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -20,6 +35,7 @@ export function CashAccountsCard() {
   const { data: accounts = [] } = useCashAccounts();
   const upsert = useUpsertCashAccount();
   const del = useDeleteCashAccount();
+  const setCashRole = useSetCashRole();
 
   const [newName, setNewName] = useState("");
   const [newBalance, setNewBalance] = useState("");
@@ -55,9 +71,10 @@ export function CashAccountsCard() {
   // registrados después de su última edición hasta que el usuario lo actualiza.
   const staleAccount = accounts
     .filter((a) => !a.bank_account_uid)
-    .reduce<
-      (typeof accounts)[number] | null
-    >((oldest, a) => (!oldest || a.updated_at < oldest.updated_at ? a : oldest), null);
+    .reduce<(typeof accounts)[number] | null>(
+      (oldest, a) => (!oldest || a.updated_at < oldest.updated_at ? a : oldest),
+      null,
+    );
   const staleDays = staleAccount
     ? Math.floor((Date.now() - new Date(staleAccount.updated_at).getTime()) / 86_400_000)
     : 0;
@@ -103,6 +120,30 @@ export function CashAccountsCard() {
                 className="h-8 w-32 text-right text-[13px] tabular-nums"
               />
             )}
+            <Select
+              value={a.cash_role ?? "liquidity"}
+              onValueChange={(v) => {
+                const cashRole = v as CashRole;
+                if (cashRole !== a.cash_role) {
+                  setCashRole.mutate({ id: a.id, cashRole });
+                }
+              }}
+              disabled={setCashRole.isPending && setCashRole.variables?.id === a.id}
+            >
+              <SelectTrigger
+                aria-label={`Rol de ${a.name}`}
+                className="h-8 w-28 shrink-0 text-[12px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CASH_ROLE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value} className="text-[12px]">
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <button
               type="button"
               onClick={() => del.mutate(a.id)}
@@ -113,6 +154,12 @@ export function CashAccountsCard() {
             </button>
           </div>
         ))}
+
+        {setCashRole.isError && (
+          <p className="text-[12px] text-destructive">
+            No se pudo actualizar el rol de la cuenta. Inténtalo de nuevo.
+          </p>
+        )}
 
         <div className="flex items-center gap-2 pt-1">
           <Input
