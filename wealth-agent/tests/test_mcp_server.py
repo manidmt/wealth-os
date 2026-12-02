@@ -259,7 +259,8 @@ def test_server_instructions_tell_the_model_what_to_do_with_partial_months():
 
 
 WRITE_TOOLS = {"create_position", "add_purchase", "update_position", "delete_position",
-               "update_lot", "delete_lot", "replace_lots", "record_plan_contribution"}
+               "update_lot", "delete_lot", "replace_lots", "record_plan_contribution",
+               "upsert_watchlist_item", "remove_watchlist_item"}
 
 
 def test_only_the_portfolio_write_tools_are_not_read_only():
@@ -268,7 +269,7 @@ def test_only_the_portfolio_write_tools_are_not_read_only():
     write_tools = [t for t in tools if t.name in WRITE_TOOLS]
 
     assert read_tools and all(t.annotations.read_only_hint for t in read_tools)
-    assert len(write_tools) == 8 and not any(t.annotations.read_only_hint for t in write_tools)
+    assert len(write_tools) == 10 and not any(t.annotations.read_only_hint for t in write_tools)
     assert next(t for t in write_tools if t.name == "delete_position").annotations.destructive_hint
 
 
@@ -316,6 +317,9 @@ def test_registers_the_expected_tools():
         "list_movements",
         "list_lots",
         "get_plans_status",
+        "get_watchlist",
+        "get_portfolio_radar",
+        "get_rebalance_proposal",
     } | WRITE_TOOLS
 
 

@@ -7,6 +7,7 @@ import { PlatformBadge } from "@/components/app/PlatformBadge";
 import { PositionDrawer } from "@/components/app/PositionDrawer";
 import { PositionSheet } from "@/components/app/PositionSheet";
 import { AllocationTab } from "@/components/portfolio/AllocationTab";
+import { WatchlistTab } from "@/components/portfolio/WatchlistTab";
 import { BarList, DonutChart } from "@/components/charts/charts";
 import { useMoney } from "@/components/app/CurrencyProvider";
 import { useDashboard } from "@/hooks/use-dashboard";
@@ -55,7 +56,7 @@ function PortfolioPage() {
   const data = useDashboard();
   const { data: positions = [], isLoading } = usePortfolioPositions();
   const money = useMoney();
-  const [tab, setTab] = useState<"posiciones" | "objetivo">("posiciones");
+  const [tab, setTab] = useState<"posiciones" | "objetivo" | "radar">("posiciones");
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<PortfolioPosition | null>(null);
 
@@ -189,7 +190,7 @@ function PortfolioPage() {
 
       <div className="px-4 pt-4 md:px-8">
         <div className="flex gap-1 border-b border-border">
-          {(["posiciones", "objetivo"] as const).map((t) => (
+          {(["posiciones", "objetivo", "radar"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -200,7 +201,7 @@ function PortfolioPage() {
                   : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {t === "posiciones" ? "Posiciones" : "Objetivo"}
+              {t === "posiciones" ? "Posiciones" : t === "objetivo" ? "Objetivo" : "En radar"}
             </button>
           ))}
         </div>
@@ -208,6 +209,8 @@ function PortfolioPage() {
 
       {tab === "objetivo" ? (
         <AllocationTab onSwitchToPositions={() => setTab("posiciones")} />
+      ) : tab === "radar" ? (
+        <WatchlistTab />
       ) : (
         <div className="space-y-10 px-4 py-8 md:px-8">
           <section className="grid gap-5 sm:grid-cols-2">

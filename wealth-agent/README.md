@@ -138,7 +138,15 @@ trustworthy, which is why nothing here can write.
 | `get_savings_summary` | `month` |
 | `get_net_worth_summary` | — |
 | `get_portfolio_summary` | — |
+| `get_cash_summary` | — |
 | `list_movements` | `start_date`, `end_date`, `category`, `type`, `min_amount`, `limit` |
+| `list_lots` | `position` |
+| `get_plans_status` | `month` |
+| `get_watchlist` | — |
+| `upsert_watchlist_item` | `ticker`, `name`, `asset_class`, `target_buy_price`, `currency`, `notes`, `cik` |
+| `remove_watchlist_item` | `ticker` |
+| `get_portfolio_radar` | `include_watchlist`, `days_filings` |
+| `get_rebalance_proposal` | `new_cash_eur`, `band_pct`, `custom_targets`, `prior_realized_gain_eur` |
 
 Data is cached in memory for 5 minutes (`CACHE_TTL_SECONDS`). Every call appends one
 JSON line to `~/.local/state/wealth-mcp/audit.log` (`WEALTH_MCP_AUDIT_LOG` to move it)
