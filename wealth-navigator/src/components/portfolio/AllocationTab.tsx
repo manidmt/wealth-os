@@ -19,6 +19,7 @@ import { useCashAccounts } from "@/lib/cash-api";
 import { usePortfolioPositions, type PortfolioPosition } from "@/lib/portfolio-api";
 import { AllocationSettingsDialog } from "./AllocationSettingsDialog";
 import { ContributionSplitCard } from "./ContributionSplitCard";
+import { FifoRebalanceCard } from "./FifoRebalanceCard";
 
 const SLEEVE_LABELS: Record<Sleeve, string> = {
   rv: "Renta variable",
@@ -335,6 +336,8 @@ export function AllocationTab({ onSwitchToPositions }: Props) {
               <ContributionSplitCard allocation={allocation} settings={settings} />
             </div>
           </section>
+
+          <FifoRebalanceCard settings={settings} />
 
           <section className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-7">

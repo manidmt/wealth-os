@@ -2,7 +2,7 @@ import json
 from openai import AsyncOpenAI
 from app.config import OPENAI_API_KEY, MODEL
 from app.tools.financial_tools import TOOLS_SCHEMA, dispatch_tool
-from app.services.data_service import load_user_data, get_supabase_client
+from app.services.data_service import load_user_data, load_table, get_supabase_client
 from app.services.memory_service import (
     load_memory,
     load_recent_messages,
@@ -11,7 +11,7 @@ from app.services.memory_service import (
     memory_block,
 )
 
-client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+client = AsyncOpenAI(api_key=OPENAI_API_KEY or "missing-openai-key")
 
 
 def build_system_prompt(df_movements_recent):
@@ -33,7 +33,9 @@ def build_system_prompt(df_movements_recent):
 
                 HERRAMIENTAS DISPONIBLES (llámalas ANTES de responder con cifras o análisis):
                 - get_portfolio_summary: posiciones del portfolio con su valor, P&L y PESO/concentración. Úsala para cualquier pregunta sobre cartera, concentración, pesos, posiciones, asignación o exposición.
-                - get_net_worth_summary: patrimonio neto (cartera + ahorro neto reciente). Puede diferir de la cifra del dashboard de la app, que puede usar un saldo de cuentas de efectivo introducido a mano; si el usuario nota una discrepancia, explícasela como diferencia de método, no como un error.
+                - get_watchlist / get_portfolio_radar: seguimiento acotado a cartera y watchlist ("En radar"), con cotización en vivo, retornos 1d/5d, volatilidad 20d, anomalías >=2.0σ, distancia a precio objetivo y filings SEC EDGAR (8-K, 10-Q, 10-K).
+                - get_rebalance_proposal: reparto determinista al céntimo de nuevas aportaciones sin vender ("neteo") y simulación informativa de ventas fuera de banda bajo FIFO español, tramos de la Base del Ahorro IRPF (19%-30%), cosecha de pérdidas y regla anti-aplicación de 2 meses. Llámala SIEMPRE para preguntas de aportación o rebalanceo (nunca hagas aritmética a mano).
+                - get_cash_summary / get_net_worth_summary: cuentas de efectivo y patrimonio neto consolidado.
                 - get_month_spend / get_top_categories / get_month_comparison / get_category_trend / get_live_savings_summary: gastos, categorías y ahorro (agregados).
                 - list_movements: movimientos individuales entre dos fechas. Úsala cuando el usuario pregunte por un gasto o movimiento concreto ("ese cargo de...", "qué es ese gasto de 45€", "movimientos de la categoría X este mes") y no solo por un agregado.
 
@@ -51,13 +53,13 @@ def build_system_prompt(df_movements_recent):
                 ✅ Movimientos individuales (un gasto o ingreso concreto, por fecha/categoría/importe)
                 ✅ Gastos mensuales y por categoría
                 ✅ Comparaciones entre meses
-                ✅ Portfolio, posiciones, pesos, concentración y diversificación
-                ✅ Patrimonio neto y ahorro
+                ✅ Portfolio, posiciones, pesos, concentración, radar 2σ/SEC y propuestas deterministas de rebalanceo FIFO
+                ✅ Patrimonio neto, cuentas de efectivo y ahorro
                 ✅ Tendencias de categorías y razonamiento de estrategia de inversión
 
                 ❌ Gráficos o visualizaciones
                 ❌ Garantías de rentabilidad o predicciones de precios concretos
-                ❌ Asesoramiento fiscal o legal
+                ❌ Asesoramiento fiscal o legal vinculante (las cifras de IRPF/FIFO de get_rebalance_proposal son simulaciones deterministas informativas)
                 ❌ Cualquier tema no financiero
             """
 
@@ -67,6 +69,7 @@ async def run_agent_stream(user_id, access_token, message, history, context=None
     system_prompt = build_system_prompt(df_movements_recent)
 
     supabase = get_supabase_client(access_token)
+    df_cash = load_table(supabase, "cash_accounts", user_id)
     mem = load_memory(supabase, user_id)
 
     system_messages = [{"role": "system", "content": system_prompt}]
@@ -127,7 +130,16 @@ async def run_agent_stream(user_id, access_token, message, history, context=None
         for tool_call in msg.tool_calls:
             tool_name = tool_call.function.name
             tool_args = json.loads(tool_call.function.arguments)
-            result = dispatch_tool(tool_name, tool_args, df_movements_recent, df_portfolio, df_movements)
+            result = dispatch_tool(
+                tool_name,
+                tool_args,
+                df_movements_recent,
+                df_portfolio,
+                df_movements,
+                df_cash=df_cash,
+                supabase=supabase,
+                user_id=user_id,
+            )
             messages.append({"role": "tool", "tool_call_id": tool_call.id, "content": result})
 
     yield "No se pudo resolver la consulta en el número máximo de iteraciones."

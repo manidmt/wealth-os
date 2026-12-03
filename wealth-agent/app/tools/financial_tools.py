@@ -4,6 +4,9 @@ from typing import Optional, Dict, Any
 
 from app.tools.movement_tools import DEFAULT_LIMIT, MAX_LIMIT, MAX_RANGE_DAYS
 from app.tools.movement_tools import list_movements as _list_movements
+from app.tools import portfolio_radar as pr
+from app.tools import portfolio_writes as pw
+from app.tools import rebalance_proposal as rp
 
 
 def get_month_spend(df_movements_recent, month=None):
@@ -255,6 +258,41 @@ TOOLS_SCHEMA = [
     {"type": "function", "function": {"name": "get_month_comparison", "description": "Compara gasto entre dos meses.", "parameters": {"type": "object", "properties": {"current_month": {"type": "string"}, "previous_month": {"type": "string"}}, "required": []}}},
     {"type": "function", "function": {"name": "get_net_worth_summary", "description": "Patrimonio neto total (cartera + ahorro neto reciente). Puede diferir del dashboard de la app, que puede usar saldos de cuentas de efectivo configurados a mano; es una diferencia de método, no un error.", "parameters": {"type": "object", "properties": {}, "required": []}}},
     {"type": "function", "function": {"name": "get_portfolio_summary", "description": "Desglose detallado del portfolio.", "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {"name": "get_cash_summary", "description": "Saldos de efectivo cuenta a cuenta y reparto entre efectivo y cartera invertida.", "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {"name": "get_watchlist", "description": "Lista de activos en seguimiento ('En radar' / watchlist) con precio objetivo y notas.", "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {
+        "name": "get_portfolio_radar",
+        "description": (
+            "Radar determinista acotado a la cartera y watchlist del usuario: cotización actual, "
+            "retornos 1d/5d, volatilidad realizada 20d, anomalías >=2.0σ, distancia a máximo 52s "
+            "y a precio objetivo, más filings recientes SEC EDGAR (8-K, 10-Q, 10-K)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "include_watchlist": {"type": "boolean", "default": True},
+                "days_filings": {"type": "integer", "default": 14},
+            },
+            "required": [],
+        },
+    }},
+    {"type": "function", "function": {
+        "name": "get_rebalance_proposal",
+        "description": (
+            "Propuesta determinista de aportación ('neteo' al céntimo sin vender, 0€ fiscal) y "
+            "simulación de ventas fuera de banda con método FIFO español, escala de la Base del "
+            "Ahorro IRPF (19%-30%), candidatos de cosecha de pérdidas y regla anti-aplicación de 2 meses."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "new_cash_eur": {"type": "number", "description": "Importe a aportar en EUR (opcional)."},
+                "band_pct": {"type": "number", "default": 5.0},
+                "prior_realized_gain_eur": {"type": "number", "default": 0.0},
+            },
+            "required": [],
+        },
+    }},
     {"type": "function", "function": {"name": "get_category_trend", "description": "Evolución del gasto de una categoría en N meses.", "parameters": {"type": "object", "properties": {"category": {"type": "string"}, "months": {"type": "integer"}}, "required": ["category"]}}},
     {"type": "function", "function": {"name": "get_live_savings_summary", "description": "Resumen de ahorro: ingresos, gastos y tasa de ahorro.", "parameters": {"type": "object", "properties": {"month": {"type": "string"}}, "required": []}}},
     {"type": "function", "function": {
@@ -282,13 +320,42 @@ TOOLS_SCHEMA = [
 ]
 
 
-def dispatch_tool(tool_name, tool_args, df_movements_recent, df_portfolio, df_movements=None):
+def dispatch_tool(
+    tool_name,
+    tool_args,
+    df_movements_recent,
+    df_portfolio,
+    df_movements=None,
+    *,
+    df_cash=None,
+    supabase=None,
+    user_id=None,
+):
+    def _run_rebalance():
+        lots = rp.load_all_lots(supabase, user_id) if supabase is not None and user_id else []
+        plans = pw.load_plans(supabase, user_id) if supabase is not None and user_id else []
+        settings = rp.load_allocation_settings(supabase, user_id)
+        return rp.build_rebalance_proposal(
+            df_portfolio,
+            lots=lots,
+            df_cash=df_cash,
+            plans=plans,
+            allocation_settings=settings,
+            **tool_args,
+        )
+
     tool_map = {
         "get_month_spend": lambda: get_month_spend(df_movements_recent, **tool_args),
         "get_top_categories": lambda: get_top_categories(df_movements_recent, **tool_args),
         "get_month_comparison": lambda: get_month_comparison(df_movements_recent, **tool_args),
-        "get_net_worth_summary": lambda: get_net_worth_summary(df_movements_recent, df_portfolio),
+        "get_net_worth_summary": lambda: get_net_worth_summary(df_movements_recent, df_portfolio, df_cash),
+        "get_cash_summary": lambda: get_cash_summary(df_cash, df_portfolio),
         "get_portfolio_summary": lambda: get_portfolio_summary(df_portfolio),
+        "get_watchlist": lambda: pr.load_watchlist(supabase, user_id),
+        "get_portfolio_radar": lambda: pr.get_portfolio_radar(
+            df_portfolio, client=supabase, owner_id=user_id, **tool_args
+        ),
+        "get_rebalance_proposal": _run_rebalance,
         "get_category_trend": lambda: get_category_trend(df_movements_recent, **tool_args),
         "get_live_savings_summary": lambda: get_live_savings_summary(df_movements_recent, **tool_args),
         "list_movements": lambda: _list_movements(

@@ -66,8 +66,53 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   return brandedErrorResponse();
 }
 
+const AGENT_INTERNAL_ORIGIN =
+  (typeof process !== "undefined" && process.env?.WEALTH_AGENT_HTTP_URL) || "http://127.0.0.1:8001";
+
+async function proxyAgentRequest(request: Request, url: URL): Promise<Response> {
+  const subpath = url.pathname.slice("/api/agent".length);
+  const targetUrl = `${AGENT_INTERNAL_ORIGIN}/api${subpath}${url.search}`;
+  const headers = new Headers();
+  const auth = request.headers.get("authorization");
+  const contentType = request.headers.get("content-type");
+  if (auth) headers.set("authorization", auth);
+  if (contentType) headers.set("content-type", contentType);
+
+  const method = request.method.toUpperCase();
+  const body =
+    method !== "GET" && method !== "HEAD" ? await request.arrayBuffer() : undefined;
+
+  try {
+    const upstream = await fetch(targetUrl, {
+      method,
+      headers,
+      body,
+    });
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: {
+        "content-type": upstream.headers.get("content-type") ?? "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  } catch {
+    return new Response(
+      JSON.stringify({ detail: "El servicio local wealth-agent no está disponible." }),
+      {
+        status: 502,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      },
+    );
+  }
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/agent/")) {
+      return await proxyAgentRequest(request, url);
+    }
+
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
