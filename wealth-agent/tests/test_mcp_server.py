@@ -320,6 +320,7 @@ def test_registers_the_expected_tools():
         "get_watchlist",
         "get_portfolio_radar",
         "get_rebalance_proposal",
+        "get_cashflow_runway",
     } | WRITE_TOOLS
 
 

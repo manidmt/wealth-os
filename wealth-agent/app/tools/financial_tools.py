@@ -1,9 +1,11 @@
+from datetime import date, timedelta
 import json
 import pandas as pd
 from typing import Optional, Dict, Any
 
 from app.tools.movement_tools import DEFAULT_LIMIT, MAX_LIMIT, MAX_RANGE_DAYS
 from app.tools.movement_tools import list_movements as _list_movements
+from app.tools import cashflow_runway as cr
 from app.tools import portfolio_radar as pr
 from app.tools import portfolio_writes as pw
 from app.tools import rebalance_proposal as rp
@@ -293,6 +295,24 @@ TOOLS_SCHEMA = [
             "required": [],
         },
     }},
+    {"type": "function", "function": {
+        "name": "get_cashflow_runway",
+        "description": (
+            "Proyección determinista de liquidez operativa a 45 días (Cashflow Runway): cruza saldos "
+            "de cash_accounts (liquidity vs emergency) con gastos fijos recurrentes, ingresos recurrentes "
+            "(nómina), planes DCA activos y gasto variable diario mediano para detectar valles de tesorería "
+            "y cuánto DCA extra cabe hoy sin perforar el colchón operativo."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "horizon_days": {"type": "integer", "default": 45},
+                "safety_buffer_eur": {"type": "number"},
+                "extra_planned_outflow_eur": {"type": "number", "default": 0.0},
+            },
+            "required": [],
+        },
+    }},
     {"type": "function", "function": {"name": "get_category_trend", "description": "Evolución del gasto de una categoría en N meses.", "parameters": {"type": "object", "properties": {"category": {"type": "string"}, "months": {"type": "integer"}}, "required": ["category"]}}},
     {"type": "function", "function": {"name": "get_live_savings_summary", "description": "Resumen de ahorro: ingresos, gastos y tasa de ahorro.", "parameters": {"type": "object", "properties": {"month": {"type": "string"}}, "required": []}}},
     {"type": "function", "function": {
@@ -344,6 +364,29 @@ def dispatch_tool(
             **tool_args,
         )
 
+    def _run_cashflow_runway():
+        base_movs = df_movements if df_movements is not None else df_movements_recent
+        plans = pw.load_plans(supabase, user_id) if supabase is not None and user_id else []
+        since_iso = (date.today() - timedelta(days=185)).isoformat()
+        contribs = (
+            cr.load_plan_contributions_recent(supabase, user_id, since_iso=since_iso)
+            if supabase is not None and user_id
+            else []
+        )
+        overrides = (
+            cr.load_recurring_overrides(supabase, user_id)
+            if supabase is not None and user_id
+            else []
+        )
+        return cr.build_cashflow_runway(
+            base_movs,
+            df_cash,
+            plans=plans,
+            plan_contributions=contribs,
+            recurring_overrides=overrides,
+            **tool_args,
+        )
+
     tool_map = {
         "get_month_spend": lambda: get_month_spend(df_movements_recent, **tool_args),
         "get_top_categories": lambda: get_top_categories(df_movements_recent, **tool_args),
@@ -356,6 +399,7 @@ def dispatch_tool(
             df_portfolio, client=supabase, owner_id=user_id, **tool_args
         ),
         "get_rebalance_proposal": _run_rebalance,
+        "get_cashflow_runway": _run_cashflow_runway,
         "get_category_trend": lambda: get_category_trend(df_movements_recent, **tool_args),
         "get_live_savings_summary": lambda: get_live_savings_summary(df_movements_recent, **tool_args),
         "list_movements": lambda: _list_movements(

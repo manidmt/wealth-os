@@ -339,3 +339,133 @@ export function useRebalanceProposal(params: RebalanceProposalParams, enabled = 
     queryFn: () => fetchRebalanceProposal(params),
   });
 }
+
+export type CashflowRunwayEvent = {
+  date: string;
+  dayOffset: number;
+  kind: "income" | "recurring_expense" | "dca" | "extra_outflow";
+  label: string;
+  category: string;
+  amountEur: number;
+  signedAmountEur: number;
+  overduePending: boolean;
+};
+
+export type CashflowRunwayDailyPoint = {
+  date: string;
+  dayOffset: number;
+  inflowsEur: number;
+  fixedOutflowsEur: number;
+  dcaOutflowsEur: number;
+  netCommittedChangeEur: number;
+  committedBalanceEur: number;
+  projectedBalanceWithVariableEur: number;
+  eventCount: number;
+};
+
+export type CashflowRunwayResponse = {
+  asOf: string;
+  endDate: string;
+  horizonDays: number;
+  cashBuckets: {
+    hasCashAccounts: boolean;
+    operationalLiquidityEur: number;
+    emergencyCushionEur: number;
+    excludedCashEur: number;
+    totalCashEur: number;
+    accounts: { name: string; balanceEur: number; role: "liquidity" | "emergency" | "excluded" }[];
+  };
+  recurringPatterns: {
+    expenses: {
+      concept: string;
+      displayName: string;
+      category: string;
+      monthlyAmountEur: number;
+      expectedDay: number;
+      monthsSeen: number;
+      settledThisMonth: boolean;
+    }[];
+    incomes: {
+      concept: string;
+      displayName: string;
+      category: string;
+      monthlyAmountEur: number;
+      expectedDay: number;
+      monthsSeen: number;
+      settledThisMonth: boolean;
+    }[];
+    dcaPlans: {
+      planId: string;
+      name: string;
+      assetName: string;
+      frequency: "monthly" | "quarterly";
+      plannedAmountEur: number;
+      expectedDay: number;
+      contributedThisMonth: boolean;
+    }[];
+    monthlyRecurringExpensesEur: number;
+    monthlyRecurringIncomeEur: number;
+    monthlyDcaCommitmentsEur: number;
+    variableDailyBurnEur: number;
+  };
+  summary: {
+    status: "healthy" | "tight" | "deficit";
+    startingLiquidityEur: number;
+    safetyBufferEur: number;
+    totalInflowsHorizonEur: number;
+    totalFixedExpensesHorizonEur: number;
+    totalDcaHorizonEur: number;
+    extraOutflowEur: number;
+    estimatedVariableSpendHorizonEur: number;
+    endingCommittedBalanceEur: number;
+    endingProjectedBalanceEur: number;
+    minCommittedBalanceEur: number;
+    minCommittedDate: string;
+    minProjectedBalanceEur: number;
+    minProjectedDate: string;
+    minPreDcaBalanceEur: number;
+    maxSafeExtraDcaTodayEur: number;
+  };
+  events: CashflowRunwayEvent[];
+  dailySeries: CashflowRunwayDailyPoint[];
+  alerts: string[];
+  currency: string;
+};
+
+export type CashflowRunwayParams = {
+  horizonDays?: number;
+  safetyBufferEur?: number | null;
+  extraPlannedOutflowEur?: number;
+};
+
+export async function fetchCashflowRunway(
+  params: CashflowRunwayParams = {},
+): Promise<CashflowRunwayResponse> {
+  const qs = new URLSearchParams({
+    horizon_days: String(params.horizonDays ?? 45),
+  });
+  if (params.safetyBufferEur != null) {
+    qs.set("safety_buffer_eur", String(params.safetyBufferEur));
+  }
+  if (params.extraPlannedOutflowEur && params.extraPlannedOutflowEur > 0) {
+    qs.set("extra_planned_outflow_eur", String(params.extraPlannedOutflowEur));
+  }
+  return fetchAgentJson<CashflowRunwayResponse>(`/portfolio/cashflow-runway?${qs.toString()}`);
+}
+
+export function useCashflowRunway(params: CashflowRunwayParams = {}, enabled = true) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [
+      "cashflow-runway",
+      user?.id,
+      params.horizonDays ?? 45,
+      params.safetyBufferEur ?? null,
+      params.extraPlannedOutflowEur ?? 0,
+    ],
+    enabled: !!user && enabled,
+    staleTime: 60_000,
+    retry: 1,
+    queryFn: () => fetchCashflowRunway(params),
+  });
+}

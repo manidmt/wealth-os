@@ -11,6 +11,7 @@ import { MonthDetailDrawer } from "@/components/app/MonthDetailDrawer";
 import { BarList, DonutChart, NetWorthAreaChart } from "@/components/charts/charts";
 import { InsightsCard } from "@/components/assistant/InsightsCard";
 import { BudgetSummaryCard } from "@/components/planning/BudgetSummaryCard";
+import { CashflowRunwayCard } from "@/components/planning/CashflowRunwayCard";
 import { useMoney } from "@/components/app/CurrencyProvider";
 import { formatMonth } from "@/lib/dashboard-data";
 import { useDashboard } from "@/hooks/use-dashboard";
@@ -147,8 +148,9 @@ function HomeBody() {
 
       <InsightsCard />
 
-      <section>
+      <section className="space-y-5">
         <BudgetSummaryCard />
+        <CashflowRunwayCard compact />
       </section>
 
       <section className="grid gap-5 lg:grid-cols-[1.55fr_1fr]">

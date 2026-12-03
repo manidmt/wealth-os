@@ -36,6 +36,7 @@ def build_system_prompt(df_movements_recent):
                 - get_watchlist / get_portfolio_radar: seguimiento acotado a cartera y watchlist ("En radar"), con cotización en vivo, retornos 1d/5d, volatilidad 20d, anomalías >=2.0σ, distancia a precio objetivo y filings SEC EDGAR (8-K, 10-Q, 10-K).
                 - get_rebalance_proposal: reparto determinista al céntimo de nuevas aportaciones sin vender ("neteo") y simulación informativa de ventas fuera de banda bajo FIFO español, tramos de la Base del Ahorro IRPF (19%-30%), cosecha de pérdidas y regla anti-aplicación de 2 meses. Llámala SIEMPRE para preguntas de aportación o rebalanceo (nunca hagas aritmética a mano).
                 - get_cash_summary / get_net_worth_summary: cuentas de efectivo y patrimonio neto consolidado.
+                - get_cashflow_runway: proyección determinista de tesorería operativa a 45 días cruzando saldos líquidos, gastos fijos recurrentes, nómina y planes DCA activos (úsala para ver tensiones de liquidez o cuánto DCA extra cabe hoy).
                 - get_month_spend / get_top_categories / get_month_comparison / get_category_trend / get_live_savings_summary: gastos, categorías y ahorro (agregados).
                 - list_movements: movimientos individuales entre dos fechas. Úsala cuando el usuario pregunte por un gasto o movimiento concreto ("ese cargo de...", "qué es ese gasto de 45€", "movimientos de la categoría X este mes") y no solo por un agregado.
 

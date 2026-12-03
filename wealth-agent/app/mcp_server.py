@@ -26,6 +26,7 @@ from mcp.types import ToolAnnotations
 from app.mcp_config import load_config
 from app.services.data_service import load_table
 from app.services.reader_client import get_reader_client
+from app.tools import cashflow_runway as cr
 from app.tools import financial_tools as ft
 from app.tools import portfolio_radar as pr
 from app.tools import portfolio_writes as pw
@@ -72,7 +73,9 @@ server = MCPServer(
         "Para seguimiento de mercado usa get_portfolio_radar (acotado exclusivamente a la "
         "cartera y watchlist del usuario, incluyendo anomalías >=2σ y filings SEC 8-K/10-Q/10-K). "
         "Para propuestas de aportación o rebalanceo usa siempre get_rebalance_proposal (cálculo "
-        "100% determinista con impacto fiscal FIFO español; nunca hagas aritmética a mano)."
+        "100% determinista con impacto fiscal FIFO español; nunca hagas aritmética a mano). "
+        "Para comprobar liquidez operativa antes de aportar o detectar tensiones de tesorería usa "
+        "get_cashflow_runway."
     ),
 )
 
@@ -189,7 +192,7 @@ def annotate_partial_month(result, month_key: str = "month"):
 def _row_count(result) -> int | None:
     if not isinstance(result, dict):
         return None
-    for key in ("movements", "positions", "categories", "trend", "accounts", "tickers", "items", "allocation"):
+    for key in ("movements", "positions", "categories", "trend", "accounts", "tickers", "items", "allocation", "events"):
         if isinstance(result.get(key), list):
             return len(result[key])
     return None
@@ -723,6 +726,40 @@ def get_rebalance_proposal(
         band_pct=band_pct,
         custom_targets=custom_targets,
         prior_realized_gain_eur=prior_realized_gain_eur,
+        today=_today(),
+    )
+
+
+@tool
+def get_cashflow_runway(
+    horizon_days: int = 45,
+    safety_buffer_eur: float | None = None,
+    extra_planned_outflow_eur: float = 0.0,
+) -> dict:
+    """Proyección determinista de liquidez operativa a 45 días (Cashflow Runway).
+
+    Cruza saldos operativos de cash_accounts (separando el colchón emergency) con gastos fijos
+    recurrentes (movements + recurring_expense_overrides), ingresos recurrentes (nómina/otros),
+    compromisos de planes DCA activos y gasto variable diario mediano. Devuelve la serie diaria,
+    el valle mínimo de tesorería (fecha e importe), alertas de tensión y cuánto DCA extra hoy
+    sería seguro sin perforar safety_buffer_eur.
+    """
+    full, _, _ = get_frames()
+    cash = get_cash()
+    client, owner, _ = _optional_reader()
+    plans = pw.load_plans(client, owner) if client and owner else []
+    since_iso = (_today() - timedelta(days=185)).isoformat()
+    contribs = cr.load_plan_contributions_recent(client, owner, since_iso=since_iso) if client and owner else []
+    overrides = cr.load_recurring_overrides(client, owner) if client and owner else []
+    return cr.build_cashflow_runway(
+        full,
+        cash,
+        plans=plans,
+        plan_contributions=contribs,
+        recurring_overrides=overrides,
+        horizon_days=horizon_days,
+        safety_buffer_eur=safety_buffer_eur,
+        extra_planned_outflow_eur=extra_planned_outflow_eur,
         today=_today(),
     )
 

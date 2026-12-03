@@ -49,6 +49,7 @@ import { formatMonth, euro } from "@/lib/dashboard-data";
 import { PlanRow } from "@/components/planning/PlanRow";
 import { JanuaryWizard } from "@/components/planning/JanuaryWizard";
 import { MonthlyRoutine } from "@/components/planning/MonthlyRoutine";
+import { CashflowRunwayCard } from "@/components/planning/CashflowRunwayCard";
 import { ContributionLog } from "@/components/planning/ContributionLog";
 import { BackfillContributions } from "@/components/planning/BackfillContributions";
 import { SignalsPanel } from "@/components/planning/SignalsPanel";
@@ -263,6 +264,9 @@ export function InvestmentPlanning({ focusPlanId }: { focusPlanId?: string } = {
             </div>
           </SectionCard>
         )}
+
+        {/* Proyección determinista de tesorería operativa a 45 días */}
+        <CashflowRunwayCard />
 
         {/* Rutina mensual */}
         <MonthlyRoutine strategies={strategyPlans} signals={signals} />

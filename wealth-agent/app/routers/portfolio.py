@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 import time
 from typing import Any
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.routers.chat import _authenticated_user_id
 from app.services.data_service import get_supabase_client, load_table
+from app.tools import cashflow_runway as cr
 from app.tools import portfolio_radar as pr
 from app.tools import portfolio_writes as pw
 from app.tools import rebalance_proposal as rp
@@ -139,4 +141,31 @@ def post_rebalance_proposal_endpoint(
         band_pct=body.band_pct,
         custom_targets=body.custom_targets,
         prior_realized_gain_eur=body.prior_realized_gain_eur,
+    )
+
+
+@router.get("/cashflow-runway")
+def get_cashflow_runway_endpoint(
+    horizon_days: int = Query(default=45, ge=7, le=120),
+    safety_buffer_eur: float | None = Query(default=None, ge=0.0),
+    extra_planned_outflow_eur: float = Query(default=0.0, ge=0.0),
+    auth: tuple[str, str] = Depends(require_authenticated_user),
+) -> dict[str, Any]:
+    user_id, token = auth
+    supabase = get_supabase_client(token)
+    df_movements = load_table(supabase, "movements", user_id)
+    df_cash = load_table(supabase, "cash_accounts", user_id)
+    plans = pw.load_plans(supabase, user_id)
+    since_iso = (date.today() - timedelta(days=185)).isoformat()
+    contribs = cr.load_plan_contributions_recent(supabase, user_id, since_iso=since_iso)
+    overrides = cr.load_recurring_overrides(supabase, user_id)
+    return cr.build_cashflow_runway(
+        df_movements,
+        df_cash,
+        plans=plans,
+        plan_contributions=contribs,
+        recurring_overrides=overrides,
+        horizon_days=horizon_days,
+        safety_buffer_eur=safety_buffer_eur,
+        extra_planned_outflow_eur=extra_planned_outflow_eur,
     )
